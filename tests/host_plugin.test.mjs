@@ -6,8 +6,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { apply } from '../index.js'
 
-const WORKSPACE = 'D:\\Documents\\deepseek-harness\\default-workspace'
-const FISH_HOME = 'C:\\Users\\admin\\.dsh-fish\\home'
+const WORKSPACE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+const FISH_HOME = path.join(os.homedir(), '.dsh-fish', 'home')
 
 function makeCtx(sessionsMap, listeners) {
   return {

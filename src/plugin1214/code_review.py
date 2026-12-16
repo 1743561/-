@@ -20,6 +20,8 @@ import json
 import sys
 from pathlib import Path
 
+from .safety import FISH_HOME
+
 SEVERE_PREFIXES = ("syntax_error", "no_files", "empty_file", "fish_path", "not_implemented")
 
 
@@ -54,7 +56,7 @@ def review(store, apply: bool = True) -> dict:
             lang = (f.get("language") or "").lower()
             if not content.strip():
                 issues.add("empty_file")
-            if "C:\\Users\\admin\\.dsh-fish" in content:
+            if str(FISH_HOME) in content:
                 issues.add("fish_path")
             if "NotImplementedError" in content:
                 issues.add("not_implemented")

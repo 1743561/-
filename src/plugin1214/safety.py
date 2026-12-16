@@ -2,10 +2,11 @@
 """路径守卫：只写本工作区，绝不碰大肥鱼的家。"""
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
-WORKSPACE = Path(r"D:\Documents\deepseek-harness\default-workspace")
-FISH_HOME = Path(r"C:\Users\admin\.dsh-fish\home")
+WORKSPACE = Path(os.environ.get("DSH_1214_WORKSPACE") or Path(__file__).resolve().parents[3])
+FISH_HOME = Path(os.environ.get("DSH_FISH_HOME") or (Path.home() / ".dsh-fish" / "home"))
 
 
 def _resolve(path) -> Path:

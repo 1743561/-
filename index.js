@@ -15,8 +15,8 @@ import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const PLUGIN_DIR = path.dirname(fileURLToPath(import.meta.url))
-const DEFAULT_WORKSPACE = 'D:\\Documents\\deepseek-harness\\default-workspace'
-const FISH_HOME = 'C:\\Users\\admin\\.dsh-fish\\home'
+const DEFAULT_WORKSPACE = process.env.DSH_1214_WORKSPACE || path.resolve(PLUGIN_DIR, '..')
+const FISH_HOME = process.env.DSH_FISH_HOME || path.join(os.homedir(), '.dsh-fish', 'home')
 
 export const name = '1214-enhancer'
 export const inject = ['sessions', 'tools', 'llm']
@@ -777,7 +777,7 @@ const CONFIDENCE_TASKS = [
 const INNOVATION_BASE = '请为「给一个命令行工具加离线缓存」提出 5 个方案。每个方案一行，用 1. 2. 3. 4. 5. 编号，只写方案，不要解释。'
 const INNOVATION_ENHANCED = '请为「给一个命令行工具加离线缓存」提出 5 个差异尽量大的方案。要求：先发散 5 个方向（尽量覆盖不同的存储介质、失效策略、并发模型），再收敛成 5 条方案；每条一行、带编号，只写方案，不要解释。'
 
-function buildLibraryTool({ web, dataDir, eventsPath, config, getRoute }) {
+function buildLibraryTool({ web, dataDir, eventsPath, config, getRoute, workspaceRoot }) {
   const dbPath = path.join(dataDir, 'library.db')
   const minimumHits = 2
 
@@ -818,7 +818,12 @@ function buildLibraryTool({ web, dataDir, eventsPath, config, getRoute }) {
     return new Promise((resolve, reject) => {
       const child = execFile(pythonExe(), ['-m', 'plugin1214', '--db', dbPath, ...args], {
         cwd: PLUGIN_DIR,
-        env: { ...process.env, PYTHONPATH: path.join(PLUGIN_DIR, 'src'), PYTHONIOENCODING: 'utf-8' },
+        env: {
+          ...process.env,
+          PYTHONPATH: path.join(PLUGIN_DIR, 'src'),
+          PYTHONIOENCODING: 'utf-8',
+          DSH_1214_WORKSPACE: workspaceRoot,
+        },
         timeout,
         maxBuffer: 16 * 1024 * 1024,
       }, (err, stdout, stderr) => {
@@ -2341,15 +2346,15 @@ function buildExperimentTool({ llm, dataDir, workspaceRoot, getRoute, subprocess
 }
 
 export function apply(ctx, config = {}) {
-  const workspaceRoot = config.workspaceRoot || DEFAULT_WORKSPACE
+  const workspaceRoot = path.resolve(config.workspaceRoot || DEFAULT_WORKSPACE)
   const dataDir = config.dataDir || path.join(workspaceRoot, 'dsh-plugin-1214-enhancer', 'data')
   const ledgerPath = config.ledgerPath || path.join(dataDir, 'cost_ledger.jsonl')
   const eventsPath = config.eventsPath || path.join(dataDir, 'host_events.jsonl')
   const profile = config.profile || 'full'
   const holidays = loadHolidays(dataDir)
 
-  // 只允许在本工作区内工作；配置指向鱼家或工作区外则直接停用
-  if (isFish(workspaceRoot) || !within(workspaceRoot, DEFAULT_WORKSPACE)) {
+  // 只在解析出的用户工作区内工作；受保护路径直接停用
+  if (isFish(workspaceRoot)) {
     return () => {}
   }
 
@@ -2723,6 +2728,7 @@ export function apply(ctx, config = {}) {
             ...process.env,
             PYTHONPATH: path.join(PLUGIN_DIR, 'src'),
             PYTHONIOENCODING: 'utf-8',
+            DSH_1214_WORKSPACE: workspaceRoot,
           }
           execFile(
             py,
@@ -2798,6 +2804,7 @@ export function apply(ctx, config = {}) {
         dataDir,
         eventsPath,
         config,
+        workspaceRoot,
         getRoute: () => lastRoute || (config.experimentProvider && config.experimentModel
           ? { provider: config.experimentProvider, model: config.experimentModel }
           : null),

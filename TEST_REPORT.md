@@ -216,3 +216,11 @@ node tests/host_plugin.test.mjs        # 2 项
 - LLM L1→L2/L3 自动逆推**未实现**（只有层定义和人工/实验数据）。
 - 开源采集器**部分完成**：GitHub 单次自动检索+单文件收录已实现；GitLab、批量采集、自动 trust 分级未做。
 - 检索**仍是 LIKE + 关键词打分**，FTS5/embedding 未启用；A10' 已关闭 embedding。
+
+## 20. 去 D 盘硬编码（2026-12-17 00:30）
+
+- `index.js` 的 `DEFAULT_WORKSPACE` 改为环境变量 `DSH_1214_WORKSPACE` 或插件目录父目录；`FISH_HOME` 改为 `~/.dsh-fish/home`；`apply` 不再强制要求 workspace 位于固定 D 盘。
+- `cordis.patch.yml` 移除固定 `workspaceRoot`；可用 `config.workspaceRoot` 覆盖。
+- `safety.py` 的 WORKSPACE 改为 `DSH_1214_WORKSPACE` 或 `safety.py` 的 workspace 父目录；FISH_HOME 用 Path.home()；宿主调 Python 子进程时注入 workspace 环境变量。
+- `code_review.py` 的鱼家路径用 safety.FISH_HOME 动态值；host_plugin 测试的 WORKSPACE/FISH_HOME 改为按测试文件位置和 homedir 推导。
+- 验证：reload 后 `plugin_applied.workspaceRoot = D:\Documents\deepseek-harness\default-workspace`；42 Python + 2 Node 测试通过。

@@ -98,6 +98,14 @@ python -m plugin1214 import data/seed/ideas.jsonl
 - 3 个代码组：`LRUCache`、`retry_call`、`build_branch_block`，各带 1 条 success 与 1 条 failure 记录（单测通过 / 代码审阅发现）。
 - 8 条思路：3 条由上述代码逆推，5 条是开源核心思路（CPython lru_cache、functools.singledispatch、requests.Session、Flask context locals、pytest assertion rewrite），均带出处与许可。
 
+## 路径与可移植性
+
+- `workspaceRoot` 默认取插件所在目录的父目录；把仓库放在任意盘、任意 DSH workspace 的子目录即可。
+- 也可用 `config.workspaceRoot` 或环境变量 `DSH_1214_WORKSPACE` 显式覆盖。
+- `dataDir` 默认由 `workspaceRoot` 派生：`<workspaceRoot>/dsh-plugin-1214-enhancer/data`；可用 `config.dataDir` 覆盖。
+- Python CLI 默认从 `src/plugin1214/safety.py` 的位置推断 workspace；宿主启动的子进程会自动注入 `DSH_1214_WORKSPACE`。
+- 代码里不再依赖固定的 `D:\` 路径。
+
 ## 安全边界
 
 - 写操作只允许落在 `safety.py` 配置的工作区；其它路径拒绝写入。
