@@ -135,7 +135,7 @@ node tests/host_plugin.test.mjs
 
 ## 当前状态（2026-12-17 查验）
 
-- 后续待办：`NEXT_TASKS.md`（K-01..K-05）
+- 后续待办：`NEXT_TASKS.md`（K-01..K-06）
 - C-01：pass，536/500；buckets code 135/125、conversation 118/100、repo 78/75、unknown 205/200。
 - C-02：pass；A1'–A10' 全部 pass（A2' 仍 provisional），A11' 也 pass（代码组场景 +8.15%）。
 - C-03：pass（阈值冻结）；I-02：pass（含 confidence_calibration）。

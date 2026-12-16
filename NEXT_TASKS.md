@@ -16,6 +16,12 @@
 - 交付：从 code group 的 L1 代码生成 L2/L3 结构化思路，按 `reverse_derived` 关联 code_id；沿用 novelty/usefulness 多轮验证和 dedupe。
 - 验收：至少 3 个代码组自动产出并入库；每条关联 parent code_id；重复运行幂等；单测 + 实验报告。
 
+### ⬜ K-06 用户主要意图 + 次生要求判断器
+- 现状：主线锚点和主线判定仍主要靠用户消息文本；同一句里既有主要意图又有次生要求时，无法显式区分（例如“先看优化数据，再把名字改掉”）。
+- 交付：`intent_judge`，输入当前用户消息和最近上下文，输出结构化 JSON：`primary_intent`、`secondary_requirements[]`、`constraints[]`、`superseded[]`、`confidence`。
+- 接入：用于主线锚点与主线幻觉判定；判断时以 primary_intent 为主，secondary 只能作为附带要求；纯“继续”消息才回退上一条锚点，含糊时保留现有回退。
+- 验收：建“主任务 + 次生约束 + 多诉求/主次调换”标注集，测主意图准确率、次生要求 precision/recall；接入后主线检测 false positive 下降；单测 + 实验报告。
+
 ## P1 · 采集与检索扩展
 
 ### ⬜ K-03 开源采集器扩展
