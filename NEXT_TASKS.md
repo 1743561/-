@@ -16,11 +16,11 @@
 - 交付：从 code group 的 L1 代码生成 L2/L3 结构化思路，按 `reverse_derived` 关联 code_id；沿用 novelty/usefulness 多轮验证和 dedupe。
 - 验收：至少 3 个代码组自动产出并入库；每条关联 parent code_id；重复运行幂等；单测 + 实验报告。
 
-### ⬜ K-06 用户主要意图 + 次生要求判断器
-- 现状：主线锚点和主线判定仍主要靠用户消息文本；同一句里既有主要意图又有次生要求时，无法显式区分（例如“先看优化数据，再把名字改掉”）。
-- 交付：`intent_judge`，输入当前用户消息和最近上下文，输出结构化 JSON：`primary_intent`、`secondary_requirements[]`、`constraints[]`、`superseded[]`、`confidence`。
-- 接入：用于主线锚点与主线幻觉判定；判断时以 primary_intent 为主，secondary 只能作为附带要求；纯“继续”消息才回退上一条锚点，含糊时保留现有回退。
-- 验收：建“主任务 + 次生约束 + 多诉求/主次调换”标注集，测主意图准确率、次生要求 precision/recall；接入后主线检测 false positive 下降；单测 + 实验报告。
+### ⬜ K-06 用户项目判断器
+- 现状：主线锚点、检索和分桶目前只看当前消息，没有显式判断请求属于用户自己的哪个项目，跨项目请求容易串上下文、串资产。
+- 交付：`project_judge`，输入用户消息 + 最近上下文 + 用户自己的项目清单（工作区/仓库元数据），输出 JSON：`project_id`、`project_path`、`project_name`、`project_scope`、`user_requirement`、`constraints[]`、`confidence`；无法确定时输出 unknown 并保留候选。
+- 接入：把项目上下文提供给主线锚点、代码库/思路库检索和任务分桶；跨项目时不混用资产。
+- 验收：建用户自己多项目的标注集（项目名、路径、项目内需求、未知项目），测 top-1 项目准确率、unknown 误判率、project_scope 准确率；单测 + 实验报告。
 
 ## P1 · 采集与检索扩展
 
