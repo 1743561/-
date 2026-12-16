@@ -1,0 +1,6 @@
+- insert:
+    - id: 1214-enhancer
+      name: dsh-plugin-1214-enhancer
+      config:
+        workspaceRoot: 'D:\Documents\deepseek-harness\default-workspace'
+        profile: 'full'

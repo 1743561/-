@@ -1,0 +1,10 @@
+data/
+__pycache__/
+*.py[cod]
+*.log
+.out/
+.venv/
+node_modules/
+*.db
+*.db-journal
+.pytest_cache/
