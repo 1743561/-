@@ -133,10 +133,13 @@ node tests/host_plugin.test.mjs
   配置（config）、能力闸门（gate）、质量判定（quality）、执行形态（execution）、
   只读支流（branch）、闲时时移（timeshift）、创新板块（innovation）
 
-## 下一步（待确认 / 待接线）
+## 当前状态（2026-12-17 查验）
 
-1. 待补：C-01（已有 15/500 用户请求）、C-02 剩余 A6'/A8/A10'/A11'、C-03 阈值冻结、I-02 置信度校准
-2. 与 v1.2 的 Hook 5/6 接线：思路库检索（Hook 5）与契约验证（Hook 6）
-3. LLM 自动逆推管线：把代码组的 L1 拆成 L2/L3（目前是人工 + 示例）
-4. 开源采集器：GitHub / GitLab / 主流开源站的批量拉取 + 许可与 trust 分级
-5. 检索：目前用 LIKE 模糊搜索，数据量大后可切 FTS5 或 embedding（需过 A10' 验证）
+- C-01：pass，536/500；buckets code 135/125、conversation 118/100、repo 78/75、unknown 205/200。
+- C-02：pass；A1'–A10' 全部 pass（A2' 仍 provisional），A11' 也 pass（代码组场景 +8.15%）。
+- C-03：pass（阈值冻结）；I-02：pass（含 confidence_calibration）。
+- Hook 5：已接主链 `enhancer_library_retrieve`（本地优先、缺失自动收录、user_notice）。
+- Hook 6：`contract` 字段存在，但契约验证器仍未接线。
+- LLM 自动逆推：已有 L1/L2/L3 层级定义，但“代码组 L1 → L2/L3”的自动拆解管线未实现。
+- 开源采集器：GitHub 单次自动检索 + 单文件收录已实现；GitLab、批量采集和自动 trust 分级未做（新收录仍是 unverified）。
+- 检索：仍是 SQL LIKE + JS 关键词打分；FTS5 / embedding 未启用（A10' 已把 embedding 关闭）。

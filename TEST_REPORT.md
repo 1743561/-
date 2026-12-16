@@ -206,3 +206,13 @@ node tests/host_plugin.test.mjs        # 2 项
 - `flash attention triton kernel`：思路本地 0 → 自动收录 `idea-6c8b54a744`、`idea-42dcec460e`。
 - `raft consensus algorithm python`：代码本地 0 → 自动收录 `code-880e843d4a`，跳过 3 个无 license 候选。
 - 当前库：16 个代码组、46 条思路。
+
+## 19. 旧待补清单查验（2026-12-17 00:05）
+
+- C-01 **pass**：collected 536 / required 500；buckets code 135/125、conversation 118/100、repo 78/75、unknown 205/200；model_calls 853、legacy 176。
+- C-02 **pass**：A1'–A10' 通过（A2' provisional）；A11' 通过（代码组场景 0.8553→0.9251，+8.15%）。
+- C-03 **pass**；I-02 **pass**（含 confidence_calibration）。
+- Hook 5 思路库检索已接 `enhancer_library_retrieve`；Hook 6 契约验证**未实现**（只有 contract 字段）。
+- LLM L1→L2/L3 自动逆推**未实现**（只有层定义和人工/实验数据）。
+- 开源采集器**部分完成**：GitHub 单次自动检索+单文件收录已实现；GitLab、批量采集、自动 trust 分级未做。
+- 检索**仍是 LIKE + 关键词打分**，FTS5/embedding 未启用；A10' 已关闭 embedding。
