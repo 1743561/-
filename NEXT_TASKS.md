@@ -27,7 +27,7 @@
 - ✅ **M-03 清理悬空引用**：README 移除 `TASKS.md`/`tasks.json`/`PROGRESS.md`，改指 `NEXT_TASKS.md`/`TEST_REPORT.md`。（运行时 data 路径仍会按需生成）
 - ✅ **M-04 README 重构**：简介/能力现状表/安装/快速开始/配置/开关/数据隐私/安全/测试/许可贡献；去掉内部编号与本机状态。
 - ✅ **M-05 示例命令跨平台化**：PowerShell + sh 两版快开始/测试命令已写入 README。
-- 🟨 **M-06 版本与发布基建**：CHANGELOG 已建；tag v0.1.0 与 Release 待推送许可后做。
+- ✅ **M-06 版本与发布基建**：CHANGELOG 已建；tag v0.1.0 已推；GitHub prerelease v0.1.0 已创建（https://github.com/1743561/dsh-plugin-1214-enhancer/releases/tag/v0.1.0）。
 
 ## P1 · 可信度基建（M 文档 批三）
 

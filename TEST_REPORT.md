@@ -432,3 +432,9 @@ node tests/host_plugin.test.mjs        # 2 项
 - enhancer_experiment 新增 suite `parallel_tool_probe`：带两个只读工具、真实调 llm.stream。3 轮×3 臂（default / parallelToolCalls:false / parallel_tool_calls:false）共 9 次，全部返回 2 个 tool call、finish=tool-calls、无错误。
 - 公开 GenerateOptions 没有 parallelToolCalls；用额外字段 camel/snake 也都未关闭并行。A2' 保持 provisional。原文 data/experiments/exp-parallel_tool_probe-1797518979775.json，摘要 data/parallel_tool_probe_summary.json。
 - checks.py A2' 增加 control_probe 摘要字段；K-05 标 ✅。现在 24 条任务，完成22、部分1（M-06）、未开始1（M-01）。
+
+## 54. GitHub 发布（2026-12-17 23:03）
+
+- GitHub 仓库从 `1743561/-` 改名为 `1743561/dsh-plugin-1214-enhancer`，topics=`deepseek-harness,dsh,dsh-plugin,enhancer`；origin 更新为新 URL。
+- 提交 0704d83 `Complete 1214 remediation: security, verification, harvest, FTS5, architecture` 已 push 到 main（80c86ec..0704d83），tag v0.1.0 已推送；GitHub prerelease 已创建。
+- M-01、M-06 标 ✅；24 条任务完成 24、部分 0、未开始 0（M-19b/M-20 已按用户要求取消）。6 份旧草稿文档未纳入提交。
