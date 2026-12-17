@@ -53,6 +53,7 @@ def dynamic_check(plugin_dir) -> dict:
     rows = _read_jsonl(data / "cost_ledger.jsonl")
     events = _read_jsonl(data / "host_events.jsonl")
     exp_dir = data / "experiments"
+    parallel_probe = _read_json(data / "parallel_tool_probe_summary.json") or {}
     base = baseline.collect(data / "cost_ledger.jsonl")
 
     all_1214 = bool(rows) and all(r.get("model_version") == "1214" for r in rows)
@@ -200,7 +201,8 @@ def dynamic_check(plugin_dir) -> dict:
             "A2'": {
                 "status": "pass" if parallel_rows > 0 else "pending",
                 "provisional": True,
-                "note": f"ledger 中 tool_calls>0 记录 {tool_rows} 条，一条响应里多工具调用 {parallel_rows} 条；未测可关/是否静默忽略",
+                "note": f"ledger 中 tool_calls>0 记录 {tool_rows} 条，一条响应里多工具调用 {parallel_rows} 条；控制探测：公开 API 无 parallelToolCalls，camel/snake 两种 false 各3轮仍各2个 tool call，A2' 保持 provisional",
+                "control_probe": parallel_probe,
             },
             "A3'": {"status": "pass" if effort_ok else "pending", "avg_output_tokens": effort_detail,
                     "provisional": effort_provisional,

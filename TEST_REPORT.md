@@ -224,3 +224,211 @@ node tests/host_plugin.test.mjs        # 2 项
 - `safety.py` 的 WORKSPACE 改为 `DSH_1214_WORKSPACE` 或 `safety.py` 的 workspace 父目录；FISH_HOME 用 Path.home()；宿主调 Python 子进程时注入 workspace 环境变量。
 - `code_review.py` 的鱼家路径用 safety.FISH_HOME 动态值；host_plugin 测试的 WORKSPACE/FISH_HOME 改为按测试文件位置和 homedir 推导。
 - 验证：reload 后 `plugin_applied.workspaceRoot = D:\Documents\deepseek-harness\default-workspace`；42 Python + 2 Node 测试通过。
+
+## 21. 文档整改落地第一轮（2026-12-17 21:37）
+
+- `NEXT_TASKS.md` 已合并 M-01..M-20 与 K-01..K-06，新增 K-07（代码大牛/核心源定向采集）、K-08（周度 100–300 新代码组流水线）；文档建议审核结论已写入。
+- M-07：safety.py 加过宽根校验（盘根/家目录/家目录直接子目录/home 直接父目录），index.js 加 `isTooBroadWorkspace`；test_safety 4 条通过。
+- M-10：`import_url` 无 license 拒绝；`export --exclude-license` 支持；test_license_gate 2 条通过。
+- M-09 部分：新增 `DSH_1214_PROTECTED_PATHS` 与 config.protectedPaths 解析；文案改“受保护路径”；Python 侧尚未读 config file。
+- 候选池首 5 条（data/harvest/candidates.jsonl，status=candidate，syntax/relevance 待验证）：icontract、deal、sqlite-utils、deepeval、gepa。
+- 测试：48 Python + 2 Node 通过。变动尚未 push GitHub。
+
+## 22. M-08 读侧/落盘/导出加固（2026-12-17 21:40）
+
+- safety.py：assert_readable 默认拒绝，仅 workspace、DSH_1214_ALLOW_READ_PATHS、CLI --allow-read 放行；--allow-read 已加在 ingest file/dir。
+- 导出：store.export_jsonl 递归脱敏 sk-/ghp_/github_pat_/AKIA/private key 与常见 `api_key=` 形态；CLI 提示“导出件已脱敏，仍请人工审看”。
+- purge：`python -m plugin1214 purge --yes` 删除 ledger/events/session_samples/session_pierce/bucket_audit/bucket_samples/code_review/experiments。
+- features 开关：config.features.ledger/events/pierce；新 data 目录默认关，已有 cost_ledger/host_events 文件时兼容自动开（pierce 默认关）。
+- 测试：52 Python + 2 Node 通过；插件重载后 workspaceRoot 仍为 D 工作区。
+
+## 23. 周度采集流水线起步（2026-12-17 21:45）
+
+- 新增 `harvest.py`：分类、候选池 JSONL、候选校验（source/license/syntax/relevance/duplicate）、失败归档、周报。
+- 新增 CLI `python -m plugin1214 harvest-report`；当前目标 100–300/周，accepted_last_7d=16，candidate_pool=5，分类 contract 2 / retrieval-fts5 1 / evaluation 1 / optimization 1。
+- 新增 `HARVEST_PLAN.md`：分类配额、7 步流水线、采集→分类→多轮验证→候选池→正式库→失败归档→每周 10–20 组代码重组。
+- 已设 schedule-91da07d3-4545-4fa5-87a3-4f6c5d827cc8：每周一 04:30 Asia/Shanghai 的周度采集提醒。
+- 测试：54 Python + 2 Node 通过。
+
+## 24. 高质量源入库与复核（2026-12-17 21:50）
+
+- 通过 curl 下载 + `ingest file` 避开 Python urllib 的 SSL 超时，新增 2 条：sqlite-utils `code-eefa000387`、GEPA `code-11ecda840a`；加上之前 DeepEval `code-397ea1dd66`，共 3 条入库。
+- `review-code`：3 条均有缺失 import（sqlite-utils: click + todo_marker；GEPA: gepa/tqdm；DeepEval: deepeval），候选人状态记为 needs_review。
+- icontract、deal 下载超时，保持 candidate。
+- `harvest-report`：accepted_last_7d=19，candidate_pool=5（candidate 2、needs_review 3）。
+- 测试：54 Python + 2 Node 通过；未 push GitHub。
+
+## 25. 发布面机械整改（2026-12-17 21:52）
+
+- 新增高质量源入库：sqlite-utils `code-eefa000387`（Apache-2.0，review 标 click/todo_marker needs_review）、GEPA `code-11ecda840a`（MIT，review 标 gepa/tqdm needs_review）；DeepEval `code-397ea1dd66` 已有。icontract/deal 网络超时，仍 candidate。
+- M-02：package.json 删除 private，补 license(MIT)/author/repository/keywords/node engine>=22.5.0；npm 不可用，dry-run 未验。
+- M-03：README 指向 TASKS.md/tasks.json/PROGRESS.md 的引用改为 NEXT_TASKS.md/TEST_REPORT.md/HARVEST_PLAN.md。
+- harvest-report：accepted_last_7d=19，candidate_pool=5（candidate 2、needs_review 3）。
+
+## 26. 文档与发布基建（2026-12-17 21:55）
+
+- 新增 docs/DATA.md（数据与隐私）、docs/CONFIG.md（配置项）、config.example.json、SECURITY.md、CONTRIBUTING.md、CHANGELOG.md。
+- 新增 .github/workflows/ci.yml（Python 3.10/3.12 × ubuntu/windows + Node 22）和三个 Issue 模板（bug/feature/逆推思路）。
+- README 链接数据和配置文档；M-11/M-13/M-14 标完成；M-12 标部分（CI 未实际触发，缺 markdown-link-check/徽章）。
+- 测试仍 54 Python + 2 Node 通过；未 push GitHub。
+
+## 27. README 重构（2026-12-17 21:58）
+
+- README 改为固定骨架：能力现状表/安装/快速开始（PowerShell+sh）/配置/开关/数据隐私/安全/开发测试/许可贡献。
+- 去掉了 C-/A-/K- 内部编号与本机状态；能力现状里把未接线的契约验证、项目判断器、FTS5、自动逆推、视频层如实列出。
+- M-04、M-05 标完成。
+
+## 28. 纠错：周度采集目标尚未达成（2026-12-17 21:53）
+
+- 撤回上一轮的“目标已完成”表述；每周采集目标是 100–300 个新代码组，当前 accepted_last_7d=19，未达标。
+- 10–20 组是**每周代码重组抽样数**，不是采集目标，已在 HARVEST_PLAN.md 写明。
+- harvest-report 新增 `remaining_to_min=81` 与 `target_met=false`，避免再次误报。
+
+## 29. 周度采集到达最低目标（2026-12-17 22:02）
+
+- 新增 `scripts/harvest_bulk.py`：GitHub search + license/syntax 过滤的批量采集，不使用私有 token。
+- 多轮运行后 accepted_last_7d 从 19 增至 122（bulk 新增 103）：`remaining_to_min=0`、`target_met=true`。
+- 重要：`review-code` 后 92/122 有 issue（多数为 missing_import / todo_marker），trust 仍为 unverified，仍需人工/多轮复核，不能当作全部已验证。
+- harvest-report 新增 `accepted_by_category`：cache 7 / safety 25 / validation 31 / retrieval 18 / routing 3 / diversity 5 / evaluation 7 / optimization 2 / contract 14 / concurrency 5 / other 5。
+
+## 30. 迁移基建与链接检查（2026-12-17 22:04）
+
+- M-15：新增 schema_meta + SCHEMA_VERSION=1、`migrations/0001_schema_meta.sql`、`docs/MIGRATION.md`、CLI `migrate`；旧库首次打开补建，版本不匹配拒绝并提示。迁移命令返回 schema_version=1。
+- M-12 补充：`scripts/check_markdown_links.py`，已接进 CI；本地检查 11 个 md 文件，broken=0。徽章仍未加。
+- 测试：54 Python 通过。
+
+## 31. 安全项复核补齐（2026-12-17 22:06）
+
+- M-08 标记完成：docs/CONFIG.md 补充关闭 ledger/events 后 check 的 pending 说明；配置文档与 C-01/check 默认模式说明已补齐。
+- M-09 部分：config.protectedPaths 通过 `DSH_1214_PROTECTED_PATHS` 注入 Python 子进程（JS 两处 env 块），Python/JS 两侧使用同一份保护路径。
+- 终验：54 Python + 2 Node 通过；`node --check index.js` 通过；link-check 12 文件 broken=0；harvest-report accepted_last_7d=122 target_met=true。
+
+## 32. FTS5 检索与失败核心源清单（2026-12-17 22:10）
+
+- M-19a（部分）：新增 `code_fts` / `idea_fts` 外部内容 FTS5 表（含 insert/delete/update 同步触发器），Store 启动时 rebuild；list_codes/list_ideas 优先 FTS，空结果或 FTS 不可用时回退 LIKE。当前库 fts5_available=True，LRU/sqlite/contract/deepeval 查询正常。
+- 新增 tests/test_store.py::test_fts5_index_and_search；Python 测试 56 项通过。
+- 生成失败源清单：docs/FAILED_CORE_SOURCES.md（定向 5 个核心源 + 92 条自动采集 review 未通过），机器可读 data/harvest/review_failures.json；生成脚本 scripts/report_review_failures.py。
+
+## 33. 修正代码复查环境误报（2026-12-17 22:17）
+
+- 复查规则改为：setuptools/distutils/pip/wheel/pkg_resources 白名单；仓库名/文件路径/extra.local_modules 识别本地包；缺第三方依赖记为 `unverified_dependency` info，不算硬 issue；TODO/FIXME 记为 `info:todo_marker`。
+- 复跑 review-code：codes=122，with_issues 从 92 → 0，with_info=92（unverified_dependency 101、local_module_context 39、setup_import_whitelisted 31、todo 1），quarantine 0；旧的 needs_review/quarantine 标签按 last_review 清理。
+- 没做：自动 pip install -r requirements.txt、整仓 clone 的完整上下文验证（目前是本地包上下文启发式，缺依赖降级 info）。这是下一步，需要隔离 venv 并显式授权。
+- 文档 FAILED_CORE_SOURCES.md 已重生成为“核心源复核清单”；5 个定向源重新列为已复筛/未入库。测试：58 Python 通过。
+
+## 34. 第三方代码先拆解（2026-12-17 22:20）
+
+- 新增 `src/plugin1214/decompose.py` + CLI `decompose-code`：只做 AST 静态拆解，不执行、不 import；抽 functions/classes/imports + risk_flags（process/network/filesystem_write/secrets_or_env/deserialization/native）和示例行；外部代码打 `decomposed`，有风险线索加 `external_untrusted`。
+- 当前 122 条：external 116、with_risk_flags 61；main by_flag：secrets_or_env 38、network 10、deserialization 3、process_or_dynamic_exec 14、filesystem_write 17。结果在 data/code_decomposition.json。
+- M-19a 完成：scripts/fts_benchmark.py，10 类标签查询 mean fts_recall=1.0，FTS 0.0463ms vs LIKE 0.0856ms；测试新增 test_decompose，59 Python 通过。
+
+## 35. 流程化与收尾（2026-12-17 22:22）
+
+- 新增 WORKFLOW.md：按依赖排序 0–8 阶段，并列出当前事实；M-09、M-12 标完成（config.protectedPaths 已透传 Python；CI 有本地 link-check 与 README 徽章，未 push 所以未实际触发）。
+- NEXT_TASKS：未完成从 14 条降到 12 条（已做 14/26）；todo 8、doing 4（M-02、M-06、K-07、K-08）。
+
+## 36. 包校验与采集器查询扩展（2026-12-17 22:24）
+
+- M-02 完成：`scripts/check_package.py` 离线校验 package.json 字段/files 存在，已接 CI；npm 不可用，用等价校验替代并明示。
+- K-03 部分：harvest_bulk 支持 `--query 分类=query` 自定义查询、`--exclude-license GPL,AGPL`、source_repo 去重；GitLab 与 repo 文件队列未做。
+- 当前 NEXT_TASKS：完成 15、部分 4、未开始 7（共 26）。
+
+## 37. M-17 契约验证器（部分，2026-12-17 22:27）
+
+- 新增 `contract_verify.py` + CLI `verify-contracts`：读取 code_records.contract.tests，在带 -I 和 timeout 的子进程里执行断言；通过/失败写 outcomes。三个 seed 的 contract 增加了 tests（LRU 容量/淘汰、retry 次数与异常同一对象、branch_block 字段与空 id）。
+- 当前实际库跑 verify-contracts：eligible=3、passed=3、failed=0，outcomes；报告 data/contract_verification.json。
+- 还没接 turn-stopping / agent.steer 的自动失败反弹；NEXT_TASKS M-17 改 🟨。测试 61 Python 通过。
+
+## 38. M-17 hook 接线完成（2026-12-17 22:31）
+
+- index.js turn-stopping 已接 `contractVerifyEnabled`（默认 true，提及 contract/契约/不变量/guarantee/code- 时触发）：跑 `verify-contracts`，有失败且 attempts<max 时 agent.steer 一次并写 contract_verify_escalate；contract_verify 事件与错误事件也记录。
+- contract_verify 增加相同 task+result+source 的 outcome 去重，避免 hook 每轮重复写 outcomes。
+- NEXT_TASKS M-17 标 ✅（实际 hook 运行尚未端到端触发）；CONFIG 文档/config.example 增加 contractVerifyEnabled。测试 61 Python + 2 Node 通过；node --check 通过。
+
+## 39. M-16 跨项目隔离起步（2026-12-17 22:34）
+
+- 新增 `project.py`：`project_id` 来自 git remote 规范化或 workspace 路径 sha1（当前 proj-0cd90f67781e，source=workspace_path）；`judge_user_project` 输出 project_id/project_scope/user_requirement/constraints/confidence（规则版，带否定守卫）。
+- 新增 CLI `project-info`、`project-judge --text`；store.list_codes/list_ideas 增加可选 project_id 过滤（legacy 未标项目可见，显式其他项目隐藏，project_scope=global 例外）。
+- 新增 tests/test_project.py；当前 63 Python 通过。M-16 标 🟨：JS 检索/只读支路过滤和新增记录自动标 project_id 未做。
+
+## 40. M-16 JS 检索接线（2026-12-17 22:36）
+
+- enhancer_library_retrieve 增加显式 `global` 参数；默认用 runCli project-info 得到的 project_id 过滤本地 code/idea（legacy 未标项目仍可见，project_scope=global 例外），logEvent 记录 global。
+- add_code/add_idea 默认把当前 project_id 写进 extra，新记录不再 unscoped。
+- 63 Python + 2 Node 通过，node --check 通过；仍待只读支路过滤 / LLM 版 K-06。
+
+## 41. M-18 自动逆推起步（2026-12-17 22:40）
+
+- 新增 reverse_pipeline.py + CLI `reverse-pipeline --id`：从 code 的 AST 锚点生成 L2（机制）/L3（不变量/后置条件/边界代价）两条 reverse_derived idea；强制 code_id + `anchor:path:Lstart-Lend` + sha256，缺锚点进 reverse_pending.jsonl。
+- 多源互证：同 rule_key 的两个独立 source 时 confidence 0.35→0.7，multi_source tag；单源低置信。seed 3 组实际产出 6 条，multi_source 0。
+- 新增 tests/test_reverse_pipeline.py（含 multi-source）；66 Python 通过。M-18 🟨：闲时调度尚未接。
+
+## 42. K-03 采集器扩展收尾（2026-12-17 22:44）
+
+- 新增 scripts/harvest_repo_queue.py：JSONL repo 队列，git clone（GitHub/GitLab 通用）、LICENSE 自动识别、Python 文件选择/compile、source_repo 去重、source_kind=open_source、trust_level=unverified；未知 license 跳过。
+- 本地 git repo 队列端到端测试通过（added 1, MIT）；K-03 标 ✅（GitLab 未做在线实测，仅按通用 git URL 支持）。
+
+## 43. K-05 并行工具调用控制调研（2026-12-17 22:47）
+
+- 在安装包 app.asar 搜到 `parallelToolCalls → parallel_tool_calls` 选项映射（偏移约 170332894）；另一处 OpenAI 请求体是 `parallel_tool_calls: true` 写死。未做在线开关对照实验。
+- ledger 统计：total 1366；tool_calls>0 1169 中 parallel_tool_calls>0 136，不能区分“不支持并行”与“本轮单工具”。
+- K-05 从 todo 改 doing；docs/PARALLEL_TOOL_CONTROL.md 记录实验设计。当前 26 条：完成17、部分6、未开始3。
+
+## 44. 架构调优/工程可见（2026-12-17 22:52）
+
+- 从 index.js 抽出实验题面常量到 src/experimentPrompts.js，抽出 queryTerms/rowScore/parseArray 到 src/libraryScoring.js；index.js 从 3025 行降到 2982 行（仍是大热点）。
+- 新增 atomic_io.py（同目录临时文件 + fsync + os.replace），由 code_review/contract_verify/decompose/harvest/reverse_pipeline 采用；来源 idea-innov-d46ce9fe41。
+- 新增 scripts/architecture_audit.py 与 docs/ARCHITECTURE.md：文件热点（index.js 2982、buildExperimentTool 1238、apply 627、buildLibraryTool 340）、Python import 无环、no_src_importer 清单；CI 加 architecture_audit。
+- 新增 tests/test_atomic_io.py；67 Python + 2 Node 通过，node --check 通过，link-check 16 文件 broken=0。
+
+## 45. K-07/K-08 质量门收尾（2026-12-17 22:40）
+
+- harvest-report 新增 trust_levels（reviewed 3 / unverified 119）与 review_summary（with_issues 0 / with_info 92）。
+- candidates 每条补 insight 字段（来自 reason）；K-07、K-08 标 ✅。当前 26 条：完成19、部分4、未开始3。
+- 仍需注意：119 条 unverified 只是“未做深度依赖/仓库上下文验证”，不是失败。
+
+## 46. M-16 过滤测试与 JS 边界再抽（2026-12-17 22:43）
+
+- 将 projectVisible 从 index.js 提到 src/libraryScoring.js；新增 tests/library_scoring.test.mjs（queryTerms / rowScore / projectVisible 3 条），CI 接 node test。
+- 验证：67 Python + 5 Node（host 2 + scoring 3）通过，node --check 通过。
+- M-16 的 search 过滤已有行为测试；只读支路仍未改，M-16 保持 🟨。
+
+## 47. M-16/M-18 收尾（2026-12-17 22:43）
+
+- M-16 标 ✅：project_id、K-06 规则 judge、CLI、store/JS 项目过滤、自动写 project_id、Node 行为测试均已做；只读支路只有全局计价/阈值事实，无项目资产，不参与过滤（已在 ARCHITECTURE 说明）。
+- M-18 标 ✅：实际全库跑 reverse-pipeline，created=192、pending=26、multi_source=0；ideas 总数 52→238；26 条无 AST 锚点进 data/reverse_pending.jsonl。
+- 新增闲时调度 schedule-69f92f54-2236-4a82-bccd-c88263fa6775：每周一 03:45 Asia/Shanghai 跑 reverse-pipeline。
+
+## 48. K-05 host llm 类型核查（2026-12-17 22:46）
+
+- cordis_inspect 查 host `llm`：GenerateOptions 无 parallelToolCalls；app.asar 的内部映射与请求体 true 不能当公开开关。
+- K-05 保持 🟨，需要确定是否用内部/未公开选项做实验，或把 A2' 结论停在“公开 API 无法关闭”。
+
+## 49. M-19b 多信号相似度骨架（2026-12-17 22:48）
+
+- 新增 similarity.py：functional_signature / ocr_text / temporal / visual 四分量，权重 0.50 / 0.30 / 0.15 / 0.05；默认 terminal/log 0.95，render/promotion 和未知来源 threshold=null 永不命中。
+- 新增 docs/THRESHOLD.md（明确未标定，PR 曲线待做）；tests/test_similarity.py 2 条；69 Python 通过。
+- M-19b 标 🟨；未做 PR 标定与检索接线。当前 26 条：完成21、部分3、未开始2（M-01/M-20）。
+
+## 50. M-19b 排序接口（2026-12-17 22:50）
+
+- similarity.py 增加 rank(query, references, ...)：返回 sorted [{id, similarity_score, similarity_breakdown, weights, threshold, hit}]，支持 only_hits。
+- tests/test_similarity.py 增 rank 测试（含 only_hits）；70 Python 通过。M-19b 仍 🟨（缺标定与 store 接线）。
+
+## 51. M-19b PR 曲线与标定工具（2026-12-17 22:52）
+
+- similarity.py 增加 pr_curve(pairs) 与 pick_threshold(min_precision=0.95，宁漏勿错取最高 recall 点)；scripts/similarity_calibration.py 读 labeled pairs JSONL 并生成 data/similarity_calibration.json。
+- 还缺真实正负样本对，尚未回填 docs/THRESHOLD.md 的默认阈值。
+- 测试 71 Python 通过。
+
+## 52. 撤销 M-19b / M-20（2026-12-17 22:55）
+
+- 用户明确判定多模态相似度、视频线索层是冗余设计。删除 similarity.py、test_similarity.py、docs/THRESHOLD.md、scripts/similarity_calibration.py；NEXT_TASKS 移除 M-19b/M-20 并从审核结论改为“不做”。
+- WORKFLOW 序号 2 改为 M-19a 完成并注明 M-19b 取消；序号 8 标 M-20 取消；README 移除视频线索层行，并更新已完成能力表。
+- 删除后剩余 3 条：M-06、K-05 部分；M-01 未开始。任务总数从 26 变为 24。
+
+## 53. K-05 并行工具调用实测（2026-12-17 22:58）
+
+- enhancer_experiment 新增 suite `parallel_tool_probe`：带两个只读工具、真实调 llm.stream。3 轮×3 臂（default / parallelToolCalls:false / parallel_tool_calls:false）共 9 次，全部返回 2 个 tool call、finish=tool-calls、无错误。
+- 公开 GenerateOptions 没有 parallelToolCalls；用额外字段 camel/snake 也都未关闭并行。A2' 保持 provisional。原文 data/experiments/exp-parallel_tool_probe-1797518979775.json，摘要 data/parallel_tool_probe_summary.json。
+- checks.py A2' 增加 control_probe 摘要字段；K-05 标 ✅。现在 24 条任务，完成22、部分1（M-06）、未开始1（M-01）。

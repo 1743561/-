@@ -33,7 +33,10 @@ test('records only sessions inside the workspace', async () => {
     'fish-1': { header: { cwd: path.join(FISH_HOME, 'room') } },
   }
   const ctx = makeCtx(sessions, listeners)
-  const dispose = apply(ctx, { workspaceRoot: WORKSPACE, dataDir: tmp, profile: 'full' })
+  const dispose = apply(ctx, {
+    workspaceRoot: WORKSPACE, dataDir: tmp, profile: 'full',
+    features: { ledger: true, events: true },
+  })
 
   const stream = listeners.get('llm/stream')
   const preStep = listeners.get('agent/pre-step')

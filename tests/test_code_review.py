@@ -22,7 +22,7 @@ class CodeReviewTest(unittest.TestCase):
         self.store.close()
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def test_missing_import_is_flagged(self):
+    def test_third_party_missing_import_is_info_not_issue(self):
         self.store.add_code({
             "id": "code-bad-import",
             "title": "bad import",
@@ -31,9 +31,36 @@ class CodeReviewTest(unittest.TestCase):
         })
         report = code_review.review(self.store, apply=True)
         found = [x for x in report["issues"] if x["code_id"] == "code-bad-import"]
-        self.assertEqual(len(found), 1)
-        self.assertIn("missing_import:definitely_missing_module_xyz", found[0]["issues"])
-        self.assertIn("needs_review", self.store.get_code("code-bad-import")["tags"])
+        self.assertEqual(found, [])
+        info = [x for x in report["infos"] if x["code_id"] == "code-bad-import"]
+        self.assertIn("unverified_dependency:definitely_missing_module_xyz", info[0]["info"])
+        self.assertNotIn("needs_review", self.store.get_code("code-bad-import")["tags"])
+
+    def test_setup_whitelist_todo_and_local_import_are_info(self):
+        self.store.add_code({
+            "id": "code-context-info",
+            "title": "context info",
+            "purpose": "test",
+            "source_repo": "https://github.com/acme/myrepo",
+            "files": [{"path": "myrepo-HEAD/mypkg/util.py",
+                       "content": "import setuptools\nimport distutils\nfrom mypkg import thing\n# TODO later\n"}],
+        })
+        report = code_review.review(self.store, apply=True)
+        self.assertFalse([x for x in report["issues"] if x["code_id"] == "code-context-info"])
+        info = [x for x in report["infos"] if x["code_id"] == "code-context-info"][0]["info"]
+        self.assertTrue(any(i.startswith("local_module_context:") for i in info))
+        self.assertIn("info:todo_marker", info)
+        self.assertNotIn("needs_review", self.store.get_code("code-context-info")["tags"])
+
+    def test_hard_issue_still_flags(self):
+        self.store.add_code({
+            "id": "code-hard", "title": "hard", "purpose": "test",
+            "files": [{"path": "hard.py", "content": "def broken(:\n"}],
+        })
+        report = code_review.review(self.store, apply=True)
+        found = [x for x in report["issues"] if x["code_id"] == "code-hard"]
+        self.assertTrue(found and any(i.startswith("syntax_error") for i in found[0]["issues"]))
+        self.assertIn("needs_review", self.store.get_code("code-hard")["tags"])
 
     def test_clean_code_not_flagged(self):
         self.store.add_code({

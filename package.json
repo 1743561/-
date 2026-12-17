@@ -2,7 +2,13 @@
   "name": "dsh-plugin-1214-enhancer",
   "version": "0.1.0",
   "description": "1214：对模型能力做编排榨取与验证",
-  "private": true,
+  "license": "MIT",
+  "author": "1743561",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/1743561/dsh-plugin-1214-enhancer.git"
+  },
+  "keywords": ["dsh-plugin", "deepseek", "dsh", "enhancer", "1214"],
   "type": "module",
   "exports": {
     ".": "./index.js",
@@ -19,7 +25,8 @@
     "README.md"
   ],
   "engines": {
-    "dsh": "^0.3.0-rc.2"
+    "dsh": "^0.3.0-rc.2",
+    "node": ">=22.5.0"
   },
   "dsh": {
     "bundle": {

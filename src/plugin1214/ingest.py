@@ -129,6 +129,8 @@ def import_url(
     trust_level: str = "unverified",
     timeout: int = 30,
 ) -> str:
+    if not str(license or "").strip():
+        raise ValueError("导入开源 URL 必须显式提供 --license（未知许可请填 UNKNOWN 并人工复核）")
     req = urllib.request.Request(url, headers={"User-Agent": "dsh-plugin-1214-enhancer/0.1"})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         data = resp.read(MAX_BYTES + 1)

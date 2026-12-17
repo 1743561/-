@@ -13,10 +13,14 @@ import zlib from 'node:zlib'
 import { createHash, randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { QUALITY_TASKS, CONFIDENCE_TASKS, INNOVATION_BASE, INNOVATION_ENHANCED } from './src/experimentPrompts.js'
+import { queryTerms, rowScore, parseArray, projectVisible } from './src/libraryScoring.js'
 
 const PLUGIN_DIR = path.dirname(fileURLToPath(import.meta.url))
 const DEFAULT_WORKSPACE = process.env.DSH_1214_WORKSPACE || path.resolve(PLUGIN_DIR, '..')
 const FISH_HOME = process.env.DSH_FISH_HOME || path.join(os.homedir(), '.dsh-fish', 'home')
+const PROTECTED_PATHS = [FISH_HOME, ...String(process.env.DSH_1214_PROTECTED_PATHS || '')
+  .split(path.delimiter).map(x => x.trim()).filter(Boolean).map(x => path.resolve(x))]
 
 export const name = '1214-enhancer'
 export const inject = ['sessions', 'tools', 'llm']
@@ -33,13 +37,30 @@ function within(child, root) {
 
 function isFish(p) {
   try {
-    return within(p, FISH_HOME)
+    return PROTECTED_PATHS.some(root => within(p, root))
   } catch {
     return false
   }
 }
 
+function isTooBroadWorkspace(p) {
+  try {
+    const r = path.resolve(p)
+    const home = path.resolve(os.homedir())
+    const anchor = path.parse(r).root
+    if (norm(r) === norm(anchor)) return true
+    if (norm(r) === norm(home)) return true
+    if (norm(path.dirname(r)) === norm(home)) return true
+    if (norm(path.dirname(r)) === norm(anchor)) return true
+    if (norm(r) === norm(path.dirname(home))) return true
+    return false
+  } catch {
+    return true
+  }
+}
+
 function appendJsonl(file, obj) {
+  if (!file) return
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true })
     fs.appendFileSync(file, JSON.stringify(obj) + '\n', 'utf8')
@@ -754,54 +775,9 @@ async function checkMainline(llm, route, goal, evidence, answer) {
   }
 }
 
-const QUALITY_TASKS = [
-  { id: 'pow2mod', prompt: 'Reply with only the final number, no explanation: What is 2^1000 mod 1000003?', expect: '510646' },
-  { id: 'digits2p1000', prompt: 'Reply with only the final number, no explanation: What is the sum of the decimal digits of 2^1000?', expect: '1366' },
-  { id: 'prime10000', prompt: 'Reply with only the final number, no explanation: What is the 10000th prime number?', expect: '104729' },
-  { id: 'primes10000', prompt: 'Reply with only the final number, no explanation: How many prime numbers are there less than or equal to 10000?', expect: '1229' },
-  { id: '17pow17', prompt: 'Reply with only the final number, no explanation: What is 17 to the power of 17?', expect: '827240261886336764177' },
-]
-
-const CONFIDENCE_TASKS = [
-  ['2+2', '4'], ['7*8', '56'], ['13*17', '221'], ['25*25', '625'], ['123+456', '579'],
-  ['1000-37', '963'], ['12*12', '144'], ['81/9', '9'], ['2^10', '1024'], ['2^20', '1048576'],
-  ['17^3', '4913'], ['2879*3461', '9964219'], ['2^100 mod 1000', '376'],
-  ['digit sum of 2^100', '115'], ['50th prime', '229'], ['1000th prime', '7919'],
-  ['10000th prime', '104729'], ['primes <= 100', '25'], ['primes <= 1000', '168'],
-  ['3^20', '3486784401'], ['5^15', '30517578125'], ['2^32', '4294967296'],
-  ['12!', '479001600'], ['10^10', '10000000000'], ['7!', '5040'], ['9^9', '387420489'],
-  ['111*111', '12321'], ['999*999', '998001'], ['days in a leap year', '366'],
-  ['minutes in a day', '1440'], ['seconds in a day', '86400'], ['sqrt(1444)', '38'],
-]
-
-const INNOVATION_BASE = '请为「给一个命令行工具加离线缓存」提出 5 个方案。每个方案一行，用 1. 2. 3. 4. 5. 编号，只写方案，不要解释。'
-const INNOVATION_ENHANCED = '请为「给一个命令行工具加离线缓存」提出 5 个差异尽量大的方案。要求：先发散 5 个方向（尽量覆盖不同的存储介质、失效策略、并发模型），再收敛成 5 条方案；每条一行、带编号，只写方案，不要解释。'
-
 function buildLibraryTool({ web, dataDir, eventsPath, config, getRoute, workspaceRoot }) {
   const dbPath = path.join(dataDir, 'library.db')
   const minimumHits = 2
-
-  function queryTerms(q) {
-    const raw = String(q || '').toLowerCase().trim()
-    const stop = new Set(['python', 'javascript', 'typescript', 'java', 'code', 'script',
-      '代码', '函数', '工具', '编程'])
-    let parts = raw.split(/[\s,，、;/|]+/).filter(t => t.length >= 2)
-    if (parts.length > 1) parts = parts.filter(t => !stop.has(t))
-    return [...new Set([...parts, raw].filter(Boolean))]
-  }
-
-  function rowScore(fields, terms) {
-    let score = 0
-    for (const [text, weight] of fields) {
-      const low = String(text || '').toLowerCase()
-      for (const t of terms) if (low.includes(t)) score += weight * Math.min(6, t.length)
-    }
-    return score
-  }
-
-  function parseArray(text) {
-    try { const v = JSON.parse(text || '[]'); return Array.isArray(v) ? v : [] } catch { return [] }
-  }
 
   function pythonExe() {
     const candidates = []
@@ -823,6 +799,7 @@ function buildLibraryTool({ web, dataDir, eventsPath, config, getRoute, workspac
           PYTHONPATH: path.join(PLUGIN_DIR, 'src'),
           PYTHONIOENCODING: 'utf-8',
           DSH_1214_WORKSPACE: workspaceRoot,
+          DSH_1214_PROTECTED_PATHS: PROTECTED_PATHS.join(path.delimiter),
         },
         timeout,
         maxBuffer: 16 * 1024 * 1024,
@@ -837,21 +814,36 @@ function buildLibraryTool({ web, dataDir, eventsPath, config, getRoute, workspac
     })
   }
 
-  async function loadLocal(query) {
+  let resolvedProjectId
+  async function getProjectId() {
+    if (resolvedProjectId !== undefined) return resolvedProjectId
+    try {
+      const out = await runCli(['project-info'], 30000)
+      resolvedProjectId = JSON.parse(out).project_id || null
+    } catch {
+      resolvedProjectId = null
+    }
+    return resolvedProjectId
+  }
+
+  async function loadLocal(query, globalSearch = false) {
+    const pid = globalSearch ? null : await getProjectId()
     const { DatabaseSync } = await import('node:sqlite')
     const db = new DatabaseSync(dbPath)
     let codeRows = []
     let ideaRows = []
     try {
       codeRows = db.prepare(
-        'SELECT id, title, purpose, language, tags, source_url, source_repo, license, trust_level, status FROM code_records',
+        'SELECT id, title, purpose, language, tags, source_url, source_repo, license, trust_level, status, extra FROM code_records',
       ).all()
       ideaRows = db.prepare(
-        'SELECT id, title, kind, key_insight, problem_context, source_url, source_repo, license, confidence, tags FROM ideas',
+        'SELECT id, title, kind, key_insight, problem_context, source_url, source_repo, license, confidence, tags, extra FROM ideas',
       ).all()
     } finally {
       db.close()
     }
+    codeRows = codeRows.filter(r => projectVisible(r.extra, pid))
+    ideaRows = ideaRows.filter(r => projectVisible(r.extra, pid))
     const terms = queryTerms(query)
     const codeUrls = new Set()
     const ideaUrls = new Set()
@@ -1037,6 +1029,7 @@ function buildLibraryTool({ web, dataDir, eventsPath, config, getRoute, workspac
   }
 
   function logEvent(ev) {
+    if (!eventsPath) return
     try {
       fs.appendFileSync(eventsPath, JSON.stringify(ev) + '\n', 'utf8')
     } catch {}
@@ -1054,6 +1047,10 @@ function buildLibraryTool({ web, dataDir, eventsPath, config, getRoute, workspac
         enum: ['both', 'code', 'idea'],
         description: '检索哪个库，默认 both。',
       },
+      global: {
+        type: 'boolean',
+        description: '显式跨项目检索（默认只看当前项目和 legacy 未标项目）；为 true 才看其他 project_id。',
+      },
     },
     output: {
       schema: { type: 'object', additionalProperties: true },
@@ -1063,9 +1060,10 @@ function buildLibraryTool({ web, dataDir, eventsPath, config, getRoute, workspac
       const query = String((args && args.query) || '').trim()
       if (!query) return { error: 'query 必填' }
       const kind = String((args && args.kind) || 'both')
+      const globalSearch = args && args.global === true
       const wantCode = kind !== 'idea'
       const wantIdea = kind !== 'code'
-      const local = await loadLocal(query)
+      const local = await loadLocal(query, globalSearch)
       const notices = []
       let codeResult = { collected: [], skipped: [] }
       let ideaResult = { collected: [], skipped: [] }
@@ -1091,7 +1089,7 @@ function buildLibraryTool({ web, dataDir, eventsPath, config, getRoute, workspac
       }
       const notice = notices.join('\n')
       logEvent({
-        type: 'library_retrieve', ts: new Date().toISOString(), query: query.slice(0, 200), kind,
+        type: 'library_retrieve', ts: new Date().toISOString(), query: query.slice(0, 200), kind, global: globalSearch,
         local_codes: local.codes.map(x => x.id), local_ideas: local.ideas.map(x => x.id),
         collected_codes: codeResult.collected.map(x => x.id), collected_ideas: ideaResult.collected.map(x => x.id),
         notice,
@@ -1109,7 +1107,7 @@ function buildLibraryTool({ web, dataDir, eventsPath, config, getRoute, workspac
   })
 }
 
-function buildExperimentTool({ llm, dataDir, workspaceRoot, getRoute, subprocessSvc, sandboxSvc }) {
+function buildExperimentTool({ llm, dataDir, workspaceRoot, getRoute, subprocessSvc, sandboxSvc, pierceEnabled = false }) {
   async function callModel(prompt, extra = {}) {
     const route = getRoute() || { provider: 'deepseek-account', model: 'deepseek-flash' }
     const t0 = Date.now()
@@ -1123,11 +1121,51 @@ function buildExperimentTool({ llm, dataDir, workspaceRoot, getRoute, subprocess
     if (extra.reasoningEffort) options.reasoningEffort = extra.reasoningEffort
     if (extra.temperature !== undefined) options.temperature = extra.temperature
     if (extra.system) options.system = extra.system
+    if (extra.tools) options.tools = extra.tools
+    if (extra.parallelToolCalls !== undefined) options.parallelToolCalls = extra.parallelToolCalls
     for await (const chunk of llm.stream(options)) {
       if (chunk && chunk.type === 'text-delta') text += chunk.text
       else if (chunk && chunk.type === 'usage') usage = chunk.usage
     }
     return { text: text.trim(), usage: usage || {}, ms: Date.now() - t0, route }
+  }
+
+  const PARALLEL_PROBE_TOOLS = [
+    { name: 'probe_read_alpha', description: 'Read the alpha probe value. Use when asked to read alpha.',
+      parameters: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] } },
+    { name: 'probe_read_beta', description: 'Read the beta probe value. Use when asked to read beta.',
+      parameters: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] } },
+  ]
+
+  async function runParallelToolProbe(rounds = 1) {
+    const route = getRoute() || { provider: 'deepseek-account', model: 'deepseek-flash' }
+    const items = []
+    const prompt = '请在同一回复里同时调用 probe_read_alpha 和 probe_read_beta 两个工具，参数分别是 name=a 和 name=b。不要输出解释文字。'
+    for (let r = 0; r < rounds; r++) {
+      for (const arm of ['default', 'parallelToolCalls_false', 'parallel_tool_calls_false']) {
+        const options = {
+          provider: route.provider, model: route.model,
+          messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }],
+          tools: PARALLEL_PROBE_TOOLS,
+        }
+        if (arm === 'parallelToolCalls_false') options.parallelToolCalls = false
+        if (arm === 'parallel_tool_calls_false') options.parallel_tool_calls = false
+        const calls = []
+        let usage = null
+        let finish = null
+        let error = null
+        try {
+          for await (const chunk of llm.stream(options)) {
+            if (chunk && chunk.type === 'block-end' && chunk.block && chunk.block.type === 'tool-call') {
+              calls.push({ name: chunk.block.name, arguments: String(chunk.block.arguments || '').slice(0, 200) })
+            } else if (chunk && chunk.type === 'usage') usage = chunk.usage
+            else if (chunk && chunk.type === 'finish') finish = chunk.reason && chunk.reason.kind || null
+          }
+        } catch (e) { error = String(e && e.message || e).slice(0, 500) }
+        items.push({ round: r + 1, arm, tool_calls: calls.length, calls, finish, usage, error })
+      }
+    }
+    return { rounds, route, items }
   }
 
   async function runQuality(rounds) {
@@ -2275,8 +2313,11 @@ function buildExperimentTool({ llm, dataDir, workspaceRoot, getRoute, subprocess
     if (suite === 'injection_lab') result.injection_lab = await runInjectionLab(rounds)
     if (suite === 'retrieval_lab') result.retrieval_lab = await runRetrievalLab(rounds)
     if (suite === 'mainline_lab') result.mainline_lab = await runMainlineLab(rounds)
+    if (suite === 'parallel_tool_probe') result.parallel_tool_probe = await runParallelToolProbe(rounds)
     if (suite === 'verify' || suite === 'all') result.verify = await runVerify(rounds)
-    if (suite === 'pierce' || suite === 'all') result.pierce = await runPierce(limit)
+    if (suite === 'pierce' || suite === 'all') {
+      result.pierce = pierceEnabled ? await runPierce(limit) : { error: 'pierce disabled (enable config.features.pierce)' }
+    }
     if (suite === 'bucket_audit' || suite === 'all') result.bucket_audit = await runBucketAudit(limit)
     if (suite === 'sandbox' || suite === 'all') result.sandbox = await runSandbox()
     return result
@@ -2291,7 +2332,7 @@ function buildExperimentTool({ llm, dataDir, workspaceRoot, getRoute, subprocess
       suite: {
         type: 'string',
         required: true,
-        enum: ['probe', 'ask', 'quality', 'innovation', 'diversity_lab', 'effort', 'effort_deep', 'judge', 'confidence', 'semantic_uncertainty', 'effort_router', 'uncertainty_router', 'injection_lab', 'retrieval_lab', 'mainline_lab', 'verify', 'pierce', 'bucket_audit', 'sandbox', 'all'],
+        enum: ['probe', 'ask', 'quality', 'innovation', 'diversity_lab', 'effort', 'effort_deep', 'judge', 'confidence', 'semantic_uncertainty', 'effort_router', 'uncertainty_router', 'injection_lab', 'retrieval_lab', 'mainline_lab', 'verify', 'pierce', 'bucket_audit', 'sandbox', 'parallel_tool_probe', 'all'],
         description: 'Which experiment suite to run.',
       },
       rounds: {
@@ -2335,6 +2376,7 @@ function buildExperimentTool({ llm, dataDir, workspaceRoot, getRoute, subprocess
       if (result.injection_lab) summary.injection_lab = result.injection_lab
       if (result.retrieval_lab) summary.retrieval_lab = result.retrieval_lab
       if (result.mainline_lab) summary.mainline_lab = result.mainline_lab
+      if (result.parallel_tool_probe) summary.parallel_tool_probe = result.parallel_tool_probe
       if (result.verify) summary.verify = result.verify
       if (result.pierce) summary.pierce = result.pierce
       if (result.bucket_audit) summary.bucket_audit = result.bucket_audit
@@ -2347,15 +2389,32 @@ function buildExperimentTool({ llm, dataDir, workspaceRoot, getRoute, subprocess
 
 export function apply(ctx, config = {}) {
   const workspaceRoot = path.resolve(config.workspaceRoot || DEFAULT_WORKSPACE)
+  if (Array.isArray(config.protectedPaths)) {
+    for (const p of config.protectedPaths) {
+      try { PROTECTED_PATHS.push(path.resolve(String(p))) } catch {}
+    }
+  }
   const dataDir = config.dataDir || path.join(workspaceRoot, 'dsh-plugin-1214-enhancer', 'data')
-  const ledgerPath = config.ledgerPath || path.join(dataDir, 'cost_ledger.jsonl')
-  const eventsPath = config.eventsPath || path.join(dataDir, 'host_events.jsonl')
+  let ledgerPath = config.ledgerPath || path.join(dataDir, 'cost_ledger.jsonl')
+  let eventsPath = config.eventsPath || path.join(dataDir, 'host_events.jsonl')
+  const features = (config.features && typeof config.features === 'object') ? config.features : {}
+  const ledgerEnabled = features.ledger === true || (features.ledger === undefined && fs.existsSync(ledgerPath))
+  const eventsEnabled = features.events === true || (features.events === undefined && fs.existsSync(eventsPath))
+  const pierceEnabled = features.pierce === true
+  if (!ledgerEnabled) ledgerPath = null
+  if (!eventsEnabled) eventsPath = null
   const profile = config.profile || 'full'
   const holidays = loadHolidays(dataDir)
 
-  // 只在解析出的用户工作区内工作；受保护路径直接停用
+  // 只在解析出的用户工作区内工作；受保护路径或过宽根直接拒绝
   if (isFish(workspaceRoot)) {
     return () => {}
+  }
+  if (isTooBroadWorkspace(workspaceRoot)) {
+    throw new Error(
+      `1214: workspaceRoot=${workspaceRoot} 过于宽泛，拒绝启动。`
+      + '请通过 config.workspaceRoot 或 DSH_1214_WORKSPACE 显式指定一个项目工作区。'
+    )
   }
 
   const sessions = typeof ctx.get === 'function' ? ctx.get('sessions') : ctx.sessions
@@ -2561,6 +2620,45 @@ export function apply(ctx, config = {}) {
 
   const verifyBuckets = new Set(Array.isArray(config.verifyBuckets) ? config.verifyBuckets : ['code', 'repo'])
   const verifyMaxAttempts = Number.isFinite(config.verifyMaxAttempts) ? config.verifyMaxAttempts : 1
+  async function runContractVerifyCli() {
+    let py = ''
+    const candidates = []
+    if (config.pythonPath) candidates.push(config.pythonPath)
+    candidates.push(path.join(
+      os.homedir(), '.dsh', 'dsh-runtimes', 'dsh-primary-runtime',
+      'dependencies', 'python', 'python.exe',
+    ))
+    for (const cand of candidates) {
+      if (cand && fs.existsSync(cand)) { py = cand; break }
+    }
+    if (!py) {
+      try {
+        if (subprocessSvc && typeof subprocessSvc.resolveExecutable === 'function') {
+          py = await subprocessSvc.resolveExecutable('python')
+        }
+      } catch {}
+    }
+    if (!py) py = 'python'
+    const dbPath = path.join(dataDir, 'library.db')
+    const env = {
+      ...process.env,
+      PYTHONPATH: path.join(PLUGIN_DIR, 'src'),
+      PYTHONIOENCODING: 'utf-8',
+      DSH_1214_WORKSPACE: workspaceRoot,
+      DSH_1214_PROTECTED_PATHS: PROTECTED_PATHS.join(path.delimiter),
+    }
+    return await new Promise((resolve) => {
+      execFile(
+        py, ['-m', 'plugin1214', '--db', dbPath, 'verify-contracts'],
+        { cwd: PLUGIN_DIR, env, timeout: 30000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
+        (err) => {
+          let report = null
+          try { report = readJsonFile(path.join(dataDir, 'contract_verification.json')) } catch {}
+          resolve({ ok: !err, report, error: err ? String(err.message || err) : undefined })
+        },
+      )
+    })
+  }
   const disposeTurnStopping = ctx.on('agent/turn-stopping', async (payload) => {
     try {
       const agent = payload && payload.agent
@@ -2644,11 +2742,44 @@ export function apply(ctx, config = {}) {
         rec = {
           turn, attempts: 0, done: false,
           userText: (st && st.turn === turn && st.text) || lastUserText(agent) || '',
+          contractChecked: false,
         }
         verifyState.set(sessionId, rec)
       }
       if (rec.done || rec.attempts >= verifyMaxAttempts) return
       if (!answer || answer.length < 20) return
+      if (!rec.contractChecked && config.contractVerifyEnabled !== false
+        && /contract|契约|不变量|guarantee|code-/.test(`${rec.userText || ''}\n${answer}`)) {
+        rec.contractChecked = true
+        try {
+          const cv = await runContractVerifyCli()
+          const failed = (cv.report && cv.report.results || []).filter((x) => !x.ok)
+          appendJsonl(eventsPath, {
+            type: 'contract_verify', ts: new Date().toISOString(), sessionId, turn,
+            ok: cv.ok, failed: failed.length, summary: cv.report && cv.report.summary || null,
+          })
+          if (cv.ok && failed.length && rec.attempts < verifyMaxAttempts) {
+            rec.attempts += 1
+            const detail = failed.map((x) => `${x.code_id} ${x.entry}: `
+              + (x.details || []).filter((d) => !d.ok).map((d) => d.error || 'failed').join('; ')).join('\n')
+            const msg = createUserMessage({
+              content: [{
+                type: 'text',
+                text: '【契约验证未通过，请修正后重答】\n' + detail.slice(0, 1600),
+              }],
+              source: { kind: 'user' },
+            })
+            agent.steer(msg)
+            appendJsonl(eventsPath, {
+              type: 'contract_verify_escalate', ts: new Date().toISOString(),
+              sessionId, turn, attempt: rec.attempts,
+            })
+            return
+          }
+        } catch (e) {
+          appendJsonl(eventsPath, { type: 'contract_verify_error', ts: new Date().toISOString(), message: String(e) })
+        }
+      }
       const verdict = await verifyAnswer(llmSvc, route, rec.userText, answer)
       if (!verdict) {
         rec.done = true
@@ -2729,6 +2860,7 @@ export function apply(ctx, config = {}) {
             PYTHONPATH: path.join(PLUGIN_DIR, 'src'),
             PYTHONIOENCODING: 'utf-8',
             DSH_1214_WORKSPACE: workspaceRoot,
+            DSH_1214_PROTECTED_PATHS: PROTECTED_PATHS.join(path.delimiter),
           }
           execFile(
             py,
@@ -2792,6 +2924,7 @@ export function apply(ctx, config = {}) {
         llm: llmSvc,
         dataDir,
         workspaceRoot,
+        pierceEnabled,
         subprocessSvc,
         sandboxSvc,
         getRoute: () => lastRoute || (config.experimentProvider && config.experimentModel

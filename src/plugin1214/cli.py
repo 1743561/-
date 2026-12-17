@@ -6,18 +6,21 @@ import argparse
 import csv
 import json
 import sys
+import shutil
 from pathlib import Path
 
-from .store import Store, DEFAULT_DB
+from .store import Store, DEFAULT_DB, SCHEMA_VERSION
 from .seed import seed_all
 from . import ingest
 from . import baseline
 from . import checks
+from . import safety
 
 
 def _read_json_arg(value: str):
     if value == "-":
         return json.load(sys.stdin)
+    safety.assert_readable(value)
     return json.loads(Path(value).read_text(encoding="utf-8"))
 
 
@@ -40,6 +43,7 @@ def cmd_code_add(store, args):
         files = []
         for f in args.file or []:
             p = Path(f)
+            safety.assert_readable(p)
             files.append({"path": str(p), "content": p.read_text(encoding="utf-8")})
         if args.content:
             files.append({"path": args.path or "inline", "content": args.content})
@@ -135,6 +139,8 @@ def cmd_idea_show(store, args):
 
 
 def cmd_ingest_file(store, args):
+    for p in args.allow_read or []:
+        safety.allow_read_root(p)
     cid = ingest.import_file(
         store, args.path,
         title=args.title, purpose=args.purpose, language=args.language,
@@ -145,6 +151,8 @@ def cmd_ingest_file(store, args):
 
 
 def cmd_ingest_dir(store, args):
+    for p in args.allow_read or []:
+        safety.allow_read_root(p)
     ids = ingest.import_directory(
         store, args.path, purpose=args.purpose, tags=_split_tags(args.tags),
         recursive=not args.no_recursive, max_files=args.limit,
@@ -243,6 +251,28 @@ def cmd_review_code(store, args):
     _print(code_review.review(store, apply=not getattr(args, "dry_run", False)))
 
 
+def cmd_decompose_code(store, args):
+    """静态拆解第三方代码，写 data/code_decomposition.json；不执行任何代码。"""
+    from . import decompose
+    report = decompose.run(store, apply_tags=not getattr(args, "dry_run", False))
+    _print({"summary": report["summary"], "report": report.get("report"), "total": report["total"]})
+
+
+def cmd_verify_contracts(store, args):
+    from . import contract_verify
+    report = contract_verify.run(store, apply=not getattr(args, "dry_run", False),
+                                 timeout=getattr(args, "timeout", 10))
+    _print({"summary": report["summary"], "report": report.get("report"),
+            "results": report["results"]})
+
+
+def cmd_reverse_pipeline(store, args):
+    from . import reverse_pipeline
+    report = reverse_pipeline.run(store, code_ids=args.id or None,
+                                   apply=not getattr(args, "dry_run", False))
+    _print(report)
+
+
 def cmd_audit_novelty(store, args):
     """A10'：LLM judge 新颖度与词面唯一性代理的相关性；写 innovation_novelty_corr.json。"""
     from . import novelty_audit
@@ -261,6 +291,64 @@ def cmd_analyze_diversity(store, args):
     from . import diversity_lab
     exp_dir = Path(store.db_path).resolve().parent / "experiments"
     _print(diversity_lab.run(exp_dir))
+
+
+def cmd_export(store, args):
+    result = store.export_jsonl(
+        args.out_dir,
+        kinds=((args.only,) if args.only else ("codes", "ideas")),
+        exclude_license=[x.strip() for x in (args.exclude_license or "").split(",") if x.strip()],
+    )
+    _print(result)
+    print("导出件已脱敏，仍请人工审看", file=sys.stderr)
+
+
+def cmd_purge(store, args):
+    if not args.yes:
+        raise SystemExit("purge 需要 --yes 二次确认")
+    data_dir = Path(store.db_path).resolve().parent
+    names = [
+        "cost_ledger.jsonl", "host_events.jsonl", "session_samples.jsonl",
+        "session_pierce.json", "bucket_audit.json", "bucket_samples.csv",
+        "code_review.json", "experiments",
+    ]
+    removed = []
+    for name in names:
+        target = data_dir / name
+        if not target.exists():
+            continue
+        safety.assert_workspace_write(target)
+        if target.is_dir():
+            shutil.rmtree(target)
+        else:
+            target.unlink()
+        removed.append(str(target))
+    _print({"removed": removed})
+
+
+def cmd_import(store, args):
+    safety.assert_readable(args.path)
+    _print(store.import_jsonl(args.path, replace=args.replace))
+
+
+def cmd_harvest_report(store, args):
+    from . import harvest
+    _print(harvest.weekly_report(Path(store.db_path).resolve().parent, store.db_path))
+
+
+def cmd_migrate(store, args):
+    row = store.conn.execute("SELECT value FROM schema_meta WHERE key='schema_version'").fetchone()
+    _print({"schema_version": row[0] if row else None, "current": SCHEMA_VERSION, "status": "ok"})
+
+
+def cmd_project_info(store, args):
+    from . import project
+    _print(project.project_info())
+
+
+def cmd_project_judge(store, args):
+    from . import project
+    _print(project.judge_user_project(args.text))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -298,6 +386,17 @@ def build_parser() -> argparse.ArgumentParser:
     rc = sub.add_parser("review-code", help="代码库定时复查（语法/占位/失败证据/重复病灶组）")
     rc.add_argument("--dry-run", action="store_true")
     rc.set_defaults(func=cmd_review_code)
+    dc = sub.add_parser("decompose-code", help="静态拆解第三方代码（不执行；抽函数/类/风险线索）")
+    dc.add_argument("--dry-run", action="store_true")
+    dc.set_defaults(func=cmd_decompose_code)
+    vc = sub.add_parser("verify-contracts", help="M-17：执行 contract.tests 断言并写 outcomes")
+    vc.add_argument("--dry-run", action="store_true")
+    vc.add_argument("--timeout", type=int, default=10)
+    vc.set_defaults(func=cmd_verify_contracts)
+    rp = sub.add_parser("reverse-pipeline", help="M-18：L1→L2/L3 结构化逆推（强制 code_id+行锚点）")
+    rp.add_argument("--id", action="append", default=[])
+    rp.add_argument("--dry-run", action="store_true")
+    rp.set_defaults(func=cmd_reverse_pipeline)
 
     an = sub.add_parser("audit-novelty", help="A10' 新颖度指标相关性检查")
     an.set_defaults(func=cmd_audit_novelty)
@@ -307,6 +406,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     dv = sub.add_parser("analyze-diversity", help="分析隔离多样性实验（Vendi / 父组合 / 机制轴）")
     dv.set_defaults(func=cmd_analyze_diversity)
+    sub.add_parser("harvest-report", help="候选池/过去 7 天收录/分类/失败原因周报").set_defaults(func=cmd_harvest_report)
+    sub.add_parser("migrate", help="检查并初始化数据库 schema 版本").set_defaults(func=cmd_migrate)
+    sub.add_parser("project-info", help="显示当前 workspace 的 project_id").set_defaults(func=cmd_project_info)
+    pj = sub.add_parser("project-judge", help="K-06 规则版用户项目判断器")
+    pj.add_argument("--text", required=True)
+    pj.set_defaults(func=cmd_project_judge)
 
     code = sub.add_parser("code", help="代码库操作")
     csub = code.add_subparsers(dest="action", required=True)
@@ -390,13 +495,17 @@ def build_parser() -> argparse.ArgumentParser:
     imp = sub.add_parser("import", help="导入 JSONL（codes / ideas）")
     imp.add_argument("path")
     imp.add_argument("--replace", action="store_true")
-    imp.set_defaults(func=lambda store, a: _print(store.import_jsonl(a.path, replace=a.replace)))
+    imp.set_defaults(func=cmd_import)
 
     exp = sub.add_parser("export", help="导出 JSONL 到目录")
     exp.add_argument("out_dir")
     exp.add_argument("--only", choices=["codes", "ideas"])
-    exp.set_defaults(func=lambda store, a: _print(
-        store.export_jsonl(a.out_dir, kinds=((a.only,) if a.only else ("codes", "ideas")))))
+    exp.add_argument("--exclude-license", help="按许可证前缀过滤，例如 GPL,AGPL")
+    exp.set_defaults(func=cmd_export)
+
+    pg = sub.add_parser("purge", help="清空账本、采样、实验报告、代码复查产物")
+    pg.add_argument("--yes", action="store_true", help="二次确认")
+    pg.set_defaults(func=cmd_purge)
 
     ing = sub.add_parser("ingest", help="导入本地文件/目录/URL")
     isub2 = ing.add_subparsers(dest="action", required=True)
@@ -411,6 +520,7 @@ def build_parser() -> argparse.ArgumentParser:
     f.add_argument("--status", default="experimental")
     f.add_argument("--tags")
     f.add_argument("--allow-external", action="store_true")
+    f.add_argument("--allow-read", action="append", default=[], help="额外允许读取的路径，可多次")
     f.set_defaults(func=cmd_ingest_file)
 
     d = isub2.add_parser("dir")
@@ -420,6 +530,7 @@ def build_parser() -> argparse.ArgumentParser:
     d.add_argument("--limit", type=int, default=50)
     d.add_argument("--no-recursive", action="store_true")
     d.add_argument("--allow-external", action="store_true")
+    d.add_argument("--allow-read", action="append", default=[], help="额外允许读取的路径，可多次")
     d.set_defaults(func=cmd_ingest_dir)
 
     u = isub2.add_parser("url")

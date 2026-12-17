@@ -28,7 +28,12 @@ def code_seeds() -> list[dict]:
             "trust_level": "reviewed",
             "status": "verified",
             "tags": ["cache", "lru", "data-structure"],
-            "contract": {"entry": "LRUCache", "complexity": "O(1) get/put/evict", "requires": "hashable keys"},
+            "contract": {
+                "entry": "LRUCache", "complexity": "O(1) get/put/evict", "requires": "hashable keys",
+                "tests": [
+                    "c = LRUCache(2)\nc.put('a', 1)\nc.put('b', 2)\nassert c.get('a') == 1\nc.put('c', 3)\nassert c.get('b') is None\nassert c.get('a') == 1\nassert len(c) == 2",
+                ],
+            },
             "files": [{"path": "examples/lru_cache.py", "content": _read("lru_cache.py"), "language": "python"}],
             "outcomes": [
                 {
@@ -58,7 +63,12 @@ def code_seeds() -> list[dict]:
             "trust_level": "reviewed",
             "status": "verified",
             "tags": ["retry", "backoff", "resilience"],
-            "contract": {"entry": "retry_call", "guarantee": "最多 attempts 次调用；最后一次异常原样抛出"},
+            "contract": {
+                "entry": "retry_call", "guarantee": "最多 attempts 次调用；最后一次异常原样抛出",
+                "tests": [
+                    "err = ValueError('boom')\ncalls = []\ndef boom():\n    calls.append(1)\n    raise err\ntry:\n    retry_call(boom, attempts=3, base_delay=0, jitter=False)\nexcept ValueError as e:\n    assert e is err\nelse:\n    raise AssertionError('should raise')\nassert len(calls) == 3",
+                ],
+            },
             "files": [{"path": "examples/retry_backoff.py", "content": _read("retry_backoff.py"), "language": "python"}],
             "outcomes": [
                 {
@@ -88,7 +98,12 @@ def code_seeds() -> list[dict]:
             "trust_level": "reviewed",
             "status": "verified",
             "tags": ["read-only-branch", "prompt-cache", "safety"],
-            "contract": {"entry": "build_branch_block", "guarantee": "返回 dict 必含 id / untrusted / source / stale"},
+            "contract": {
+                "entry": "build_branch_block", "guarantee": "返回 dict 必含 id / untrusted / source / stale",
+                "tests": [
+                    "b = build_branch_block('id1', {'x': 1}, 'src')\nassert b['id'] == 'id1'\nassert b['untrusted'] is True\nassert b['source'] == 'src'\nassert b['stale'] is False\ntry:\n    build_branch_block('', {}, 'src')\nexcept ValueError:\n    pass\nelse:\n    raise AssertionError('empty branch_id should fail')",
+                ],
+            },
             "files": [{"path": "examples/branch_block.py", "content": _read("branch_block.py"), "language": "python"}],
             "outcomes": [
                 {

@@ -81,6 +81,16 @@ class StoreTest(unittest.TestCase):
         finally:
             other.close()
 
+    def test_fts5_index_and_search(self):
+        self.assertTrue(self.store.fts5_available)
+        seed_all(self.store)
+        n = self.store.conn.execute(
+            "SELECT COUNT(*) FROM code_fts WHERE code_fts MATCH ?", ("LRU",)
+        ).fetchone()[0]
+        self.assertGreater(n, 0)
+        self.assertTrue(self.store.list_codes(query="LRU"))
+        self.assertTrue(self.store.list_ideas(query="LRU"))
+
     def test_safety_guards(self):
         with self.assertRaises(PermissionError):
             assert_not_fish(FISH_HOME / "x.txt")

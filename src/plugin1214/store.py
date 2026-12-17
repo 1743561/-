@@ -12,6 +12,7 @@ from __future__ import annotations
 import datetime as _dt
 import hashlib
 import json
+import re
 import sqlite3
 import uuid
 from pathlib import Path
@@ -20,6 +21,28 @@ from .safety import assert_workspace_write, assert_not_fish
 
 MODEL_VERSION = "1214"
 CODE_STATUSES = {"verified", "experimental", "failed", "archived"}
+SCHEMA_VERSION = 1
+
+_SECRET_RE = re.compile(
+    r"sk-[A-Za-z0-9_-]{16,}"
+    r"|ghp_[A-Za-z0-9]{20,}"
+    r"|github_pat_[A-Za-z0-9_]{20,}"
+    r"|AKIA[0-9A-Z]{16}"
+    r"|(?i:(?:api[_-]?key|token|secret|password)\s*[:=]\s*['\"]?[^\s'\"]{8,})"
+)
+_PRIVATE_KEY_RE = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----")
+
+
+def sanitize_export_value(value):
+    """导出前脱敏：字符串中的常见凭据形态替换为 [REDACTED]。"""
+    if isinstance(value, str):
+        value = _PRIVATE_KEY_RE.sub("[REDACTED]", value)
+        return _SECRET_RE.sub("[REDACTED]", value)
+    if isinstance(value, list):
+        return [sanitize_export_value(v) for v in value]
+    if isinstance(value, dict):
+        return {k: sanitize_export_value(v) for k, v in value.items()}
+    return value
 TRUST_LEVELS = {"unverified", "reviewed", "trusted", "sandbox_only"}
 IDEA_KINDS = {"reverse_derived", "open_source_core", "manual"}
 RELATIONS = {"reverse_derived", "implements", "inspired_by", "compares"}
@@ -106,6 +129,46 @@ CREATE TABLE IF NOT EXISTS idea_codes (
 CREATE INDEX IF NOT EXISTS idx_outcomes_code ON outcomes(code_id);
 CREATE INDEX IF NOT EXISTS idx_files_code ON code_files(code_id);
 CREATE INDEX IF NOT EXISTS idx_idea_codes_code ON idea_codes(code_id);
+
+CREATE TABLE IF NOT EXISTS schema_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+"""
+
+FTS_SCHEMA = """
+CREATE VIRTUAL TABLE IF NOT EXISTS code_fts USING fts5(
+    title, purpose, tags, content='code_records', content_rowid='rowid'
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS idea_fts USING fts5(
+    title, key_insight, problem_context, core_mechanism, tags, content='ideas', content_rowid='rowid'
+);
+CREATE TRIGGER IF NOT EXISTS code_fts_ai AFTER INSERT ON code_records BEGIN
+    INSERT INTO code_fts(rowid, title, purpose, tags) VALUES (new.rowid, new.title, new.purpose, new.tags);
+END;
+CREATE TRIGGER IF NOT EXISTS code_fts_ad AFTER DELETE ON code_records BEGIN
+    INSERT INTO code_fts(code_fts, rowid, title, purpose, tags)
+    VALUES ('delete', old.rowid, old.title, old.purpose, old.tags);
+END;
+CREATE TRIGGER IF NOT EXISTS code_fts_au AFTER UPDATE OF title, purpose, tags ON code_records BEGIN
+    INSERT INTO code_fts(code_fts, rowid, title, purpose, tags)
+    VALUES ('delete', old.rowid, old.title, old.purpose, old.tags);
+    INSERT INTO code_fts(rowid, title, purpose, tags) VALUES (new.rowid, new.title, new.purpose, new.tags);
+END;
+CREATE TRIGGER IF NOT EXISTS idea_fts_ai AFTER INSERT ON ideas BEGIN
+    INSERT INTO idea_fts(rowid, title, key_insight, problem_context, core_mechanism, tags)
+    VALUES (new.rowid, new.title, new.key_insight, new.problem_context, new.core_mechanism, new.tags);
+END;
+CREATE TRIGGER IF NOT EXISTS idea_fts_ad AFTER DELETE ON ideas BEGIN
+    INSERT INTO idea_fts(idea_fts, rowid, title, key_insight, problem_context, core_mechanism, tags)
+    VALUES ('delete', old.rowid, old.title, old.key_insight, old.problem_context, old.core_mechanism, old.tags);
+END;
+CREATE TRIGGER IF NOT EXISTS idea_fts_au AFTER UPDATE OF title, key_insight, problem_context, core_mechanism, tags ON ideas BEGIN
+    INSERT INTO idea_fts(idea_fts, rowid, title, key_insight, problem_context, core_mechanism, tags)
+    VALUES ('delete', old.rowid, old.title, old.key_insight, old.problem_context, old.core_mechanism, old.tags);
+    INSERT INTO idea_fts(rowid, title, key_insight, problem_context, core_mechanism, tags)
+    VALUES (new.rowid, new.title, new.key_insight, new.problem_context, new.core_mechanism, new.tags);
+END;
 """
 
 
@@ -134,6 +197,31 @@ def _tags(value) -> list[str]:
     return [str(t).strip() for t in value if str(t).strip()]
 
 
+def _fts_query(text: str):
+    terms = [t.replace('"', '""') for t in str(text or "").split() if t.strip()]
+    return " ".join(f'"{t}"' for t in terms) if terms else None
+
+
+def _project_visible(record: dict, project_id: str) -> bool:
+    """Legacy unscoped records stay visible; explicit other-project records need global."""
+    extra = record.get("extra") or {}
+    rid = extra.get("project_id")
+    if not rid:
+        return True
+    return rid == project_id or extra.get("project_scope") == "global"
+
+
+def _with_default_project(extra):
+    out = dict(extra or {})
+    if not out.get("project_id"):
+        try:
+            from .project import project_id
+            out["project_id"] = project_id()
+        except Exception:
+            pass
+    return out
+
+
 def _id(prefix: str, seed: str = "") -> str:
     if seed:
         return prefix + "-" + hashlib.sha1(seed.encode("utf-8")).hexdigest()[:10]
@@ -150,7 +238,24 @@ class Store:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.executescript(SCHEMA)
+        row = self.conn.execute("SELECT value FROM schema_meta WHERE key='schema_version'").fetchone()
+        if row is None:
+            self.conn.execute("INSERT INTO schema_meta(key,value) VALUES('schema_version',?)", (str(SCHEMA_VERSION),))
+        elif str(row[0]) != str(SCHEMA_VERSION):
+            raise RuntimeError(
+                f"schema_version={row[0]}，当前代码需要 {SCHEMA_VERSION}；请先运行 python -m plugin1214 migrate"
+            )
         self.conn.commit()
+        self.fts5_available = False
+        try:
+            self.conn.executescript(FTS_SCHEMA)
+            self.conn.execute("INSERT INTO code_fts(code_fts) VALUES('rebuild')")
+            self.conn.execute("INSERT INTO idea_fts(idea_fts) VALUES('rebuild')")
+            self.conn.commit()
+            self.fts5_available = True
+        except sqlite3.OperationalError:
+            # SQLite without FTS5: keep working through LIKE fallback.
+            self.conn.rollback()
 
     def close(self):
         self.conn.close()
@@ -279,7 +384,7 @@ class Store:
                 data.get("model_version") or MODEL_VERSION,
                 now,
                 now,
-                json.dumps(data.get("extra") or {}, ensure_ascii=False),
+                json.dumps(_with_default_project(data.get("extra")), ensure_ascii=False),
             ),
         )
         for f in norm_files:
@@ -353,31 +458,48 @@ class Store:
             return None
         return self._code_row(row, detail=True)
 
-    def list_codes(self, query=None, status=None, tag=None, limit=200) -> list[dict]:
-        sql = """SELECT c.*,
-                        (SELECT COUNT(*) FROM code_files f WHERE f.code_id=c.id) AS file_count,
-                        (SELECT COUNT(*) FROM outcomes o WHERE o.code_id=c.id) AS outcome_count,
-                        (SELECT COUNT(*) FROM outcomes o WHERE o.code_id=c.id AND o.result='success') AS success_count,
-                        (SELECT COUNT(*) FROM outcomes o WHERE o.code_id=c.id AND o.result='failure') AS failure_count
-                 FROM code_records c"""
-        conds, args = [], []
-        if query:
-            like = f"%{query}%"
-            conds.append(
-                "(c.title LIKE ? OR c.purpose LIKE ? OR c.tags LIKE ? OR c.source_url LIKE ?)"
-            )
-            args += [like, like, like, like]
-        if status:
-            conds.append("c.status=?")
-            args.append(status)
-        if conds:
-            sql += " WHERE " + " AND ".join(conds)
-        sql += " ORDER BY c.updated_at DESC, c.id LIMIT ?"
-        args.append(int(limit))
-        rows = [self._code_row(r) for r in self.conn.execute(sql, args)]
-        if tag:
-            rows = [r for r in rows if tag in r["tags"]]
-        return rows
+    def list_codes(self, query=None, status=None, tag=None, limit=200, project_id=None) -> list[dict]:
+        def run(use_fts=False):
+            sql = """SELECT c.*,
+                            (SELECT COUNT(*) FROM code_files f WHERE f.code_id=c.id) AS file_count,
+                            (SELECT COUNT(*) FROM outcomes o WHERE o.code_id=c.id) AS outcome_count,
+                            (SELECT COUNT(*) FROM outcomes o WHERE o.code_id=c.id AND o.result='success') AS success_count,
+                            (SELECT COUNT(*) FROM outcomes o WHERE o.code_id=c.id AND o.result='failure') AS failure_count
+                     FROM code_records c"""
+            conds, args = [], []
+            if query:
+                fts = _fts_query(query)
+                if use_fts and fts:
+                    conds.append("c.rowid IN (SELECT rowid FROM code_fts WHERE code_fts MATCH ?)")
+                    args.append(fts)
+                else:
+                    like = f"%{query}%"
+                    conds.append(
+                        "(c.title LIKE ? OR c.purpose LIKE ? OR c.tags LIKE ? OR c.source_url LIKE ?)"
+                    )
+                    args += [like, like, like, like]
+            if status:
+                conds.append("c.status=?")
+                args.append(status)
+            if conds:
+                sql += " WHERE " + " AND ".join(conds)
+            sql += " ORDER BY c.updated_at DESC, c.id LIMIT ?"
+            args.append(int(limit))
+            rows = [self._code_row(r) for r in self.conn.execute(sql, args)]
+            if tag:
+                rows = [r for r in rows if tag in r["tags"]]
+            if project_id:
+                rows = [r for r in rows if _project_visible(r, project_id)]
+            return rows
+
+        if query and self.fts5_available:
+            try:
+                rows = run(True)
+                if rows:
+                    return rows
+            except sqlite3.OperationalError:
+                pass
+        return run(False)
 
     # ---------- 思路库 ----------
     def _idea_row(self, row, detail=False):
@@ -476,7 +598,7 @@ class Store:
                 json.dumps(_tags(data.get("tags")), ensure_ascii=False),
                 now,
                 now,
-                json.dumps(data.get("extra") or {}, ensure_ascii=False),
+                json.dumps(_with_default_project(data.get("extra")), ensure_ascii=False),
             ),
         )
         relation = data.get("relation") or "reverse_derived"
@@ -494,50 +616,81 @@ class Store:
         row = self.conn.execute("SELECT * FROM ideas WHERE id=?", (idea_id,)).fetchone()
         return self._idea_row(row, detail=True) if row else None
 
-    def list_ideas(self, query=None, kind=None, code_id=None, tag=None, limit=200) -> list[dict]:
-        sql = "SELECT DISTINCT i.* FROM ideas i LEFT JOIN idea_codes ic ON ic.idea_id=i.id"
-        conds, args = [], []
-        if code_id:
-            conds.append("ic.code_id=?")
-            args.append(code_id)
-        if kind:
-            conds.append("i.kind=?")
-            args.append(kind)
-        if query:
-            like = f"%{query}%"
-            conds.append(
-                "(i.title LIKE ? OR i.key_insight LIKE ? OR i.problem_context LIKE ? "
-                "OR i.core_mechanism LIKE ? OR i.tags LIKE ?)"
-            )
-            args += [like] * 5
-        if conds:
-            sql += " WHERE " + " AND ".join(conds)
-        sql += " ORDER BY i.updated_at DESC, i.id LIMIT ?"
-        args.append(int(limit))
-        rows = [self._idea_row(r) for r in self.conn.execute(sql, args)]
-        if tag:
-            rows = [r for r in rows if tag in r["tags"]]
-        return rows
+    def list_ideas(self, query=None, kind=None, code_id=None, tag=None, limit=200, project_id=None) -> list[dict]:
+        def run(use_fts=False):
+            sql = "SELECT DISTINCT i.* FROM ideas i LEFT JOIN idea_codes ic ON ic.idea_id=i.id"
+            conds, args = [], []
+            if code_id:
+                conds.append("ic.code_id=?")
+                args.append(code_id)
+            if kind:
+                conds.append("i.kind=?")
+                args.append(kind)
+            if query:
+                fts = _fts_query(query)
+                if use_fts and fts:
+                    conds.append("i.rowid IN (SELECT rowid FROM idea_fts WHERE idea_fts MATCH ?)")
+                    args.append(fts)
+                else:
+                    like = f"%{query}%"
+                    conds.append(
+                        "(i.title LIKE ? OR i.key_insight LIKE ? OR i.problem_context LIKE ? "
+                        "OR i.core_mechanism LIKE ? OR i.tags LIKE ?)"
+                    )
+                    args += [like] * 5
+            if conds:
+                sql += " WHERE " + " AND ".join(conds)
+            sql += " ORDER BY i.updated_at DESC, i.id LIMIT ?"
+            args.append(int(limit))
+            rows = [self._idea_row(r) for r in self.conn.execute(sql, args)]
+            if tag:
+                rows = [r for r in rows if tag in r["tags"]]
+            if project_id:
+                rows = [r for r in rows if _project_visible(r, project_id)]
+            return rows
+
+        if query and self.fts5_available:
+            try:
+                rows = run(True)
+                if rows:
+                    return rows
+            except sqlite3.OperationalError:
+                pass
+        return run(False)
 
     # ---------- 导入导出 ----------
-    def export_jsonl(self, out_dir, kinds=("codes", "ideas")) -> dict:
+    def export_jsonl(self, out_dir, kinds=("codes", "ideas"), exclude_license=None) -> dict:
         out_dir = Path(out_dir)
         assert_workspace_write(out_dir / "x.jsonl")
         out_dir.mkdir(parents=True, exist_ok=True)
+        excluded = [x.strip().lower() for x in (exclude_license or []) if str(x).strip()]
+        def is_excluded(license_name):
+            lic = str(license_name or "").strip().lower()
+            return bool(lic and any(lic.startswith(prefix) for prefix in excluded))
         written = {}
         if "codes" in kinds:
             path = out_dir / "codes.jsonl"
-            code_ids = [r["id"] for r in self.conn.execute("SELECT id FROM code_records ORDER BY id")]
+            code_rows = self.conn.execute("SELECT id FROM code_records ORDER BY id").fetchall()
+            code_ids = []
+            for r in code_rows:
+                rec = self.get_code(r["id"])
+                if rec and not is_excluded(rec.get("license")):
+                    code_ids.append(r["id"])
             with open(path, "w", encoding="utf-8") as f:
                 for cid in code_ids:
-                    f.write(json.dumps(self.get_code(cid), ensure_ascii=False) + "\n")
+                    f.write(json.dumps(sanitize_export_value(self.get_code(cid)), ensure_ascii=False) + "\n")
             written["codes"] = (str(path), len(code_ids))
         if "ideas" in kinds:
             path = out_dir / "ideas.jsonl"
-            idea_ids = [r["id"] for r in self.conn.execute("SELECT id FROM ideas ORDER BY id")]
+            idea_rows = self.conn.execute("SELECT id FROM ideas ORDER BY id").fetchall()
+            idea_ids = []
+            for r in idea_rows:
+                rec = self.get_idea(r["id"])
+                if rec and not is_excluded(rec.get("license")):
+                    idea_ids.append(r["id"])
             with open(path, "w", encoding="utf-8") as f:
                 for iid in idea_ids:
-                    f.write(json.dumps(self.get_idea(iid), ensure_ascii=False) + "\n")
+                    f.write(json.dumps(sanitize_export_value(self.get_idea(iid)), ensure_ascii=False) + "\n")
             written["ideas"] = (str(path), len(idea_ids))
         return written
 

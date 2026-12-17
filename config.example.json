@@ -1,0 +1,20 @@
+{
+  "workspaceRoot": "<absolute path to your DSH workspace>",
+  "dataDir": "<absolute path to data directory inside the workspace>",
+  "features": {
+    "ledger": false,
+    "events": false,
+    "pierce": false
+  },
+  "mainlineCheckEnabled": true,
+  "mainlineSteerEnabled": false,
+  "verifyBuckets": ["code", "repo"],
+  "verifyMaxAttempts": 1,
+  "contractVerifyEnabled": true,
+  "branchInjectEnabled": false,
+  "cua": { "enabled": false },
+  "codeReviewEnabled": true,
+  "codeReviewWeekday": 1,
+  "codeReviewHour": 3,
+  "codeReviewMinute": 30
+}
