@@ -438,3 +438,9 @@ node tests/host_plugin.test.mjs        # 2 项
 - GitHub 仓库从 `1743561/-` 改名为 `1743561/dsh-plugin-1214-enhancer`，topics=`deepseek-harness,dsh,dsh-plugin,enhancer`；origin 更新为新 URL。
 - 提交 0704d83 `Complete 1214 remediation: security, verification, harvest, FTS5, architecture` 已 push 到 main（80c86ec..0704d83），tag v0.1.0 已推送；GitHub prerelease 已创建。
 - M-01、M-06 标 ✅；24 条任务完成 24、部分 0、未开始 0（M-19b/M-20 已按用户要求取消）。6 份旧草稿文档未纳入提交。
+
+## 55. GitHub Actions 跨平台修复（2026-12-17 23:08）
+
+- 首轮 CI 失败：Node 测试依赖的 data/ 忽略目录未创建；Linux 上 test_groups 依赖本地 holidays 文件；test_store 用 C:\Windows\... 路径。
+- 修复：host_plugin 测试先 mkdir data 并用 os.tmpdir() 作为外部 cwd；TimeShiftTest 显式传 PeakRule(holidays=...); test_store 用 tempfile.gettempdir()。commit 6c570c0 已 push。
+- GitHub Actions run 50081297016：**completed / success**（5 个 matrix job 全绿：python ubuntu/windows 3.10/3.12 + node）。
