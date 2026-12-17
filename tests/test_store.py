@@ -1,5 +1,6 @@
 import shutil
 import sys
+import tempfile
 import unittest
 import uuid
 from pathlib import Path
@@ -92,14 +93,15 @@ class StoreTest(unittest.TestCase):
         self.assertTrue(self.store.list_ideas(query="LRU"))
 
     def test_safety_guards(self):
+        outside = Path(tempfile.gettempdir()) / "1214-outside-test.db"
         with self.assertRaises(PermissionError):
             assert_not_fish(FISH_HOME / "x.txt")
         with self.assertRaises(PermissionError):
-            assert_workspace_write(Path(r"C:\Windows\Temp\x.db"))
+            assert_workspace_write(outside)
         with self.assertRaises(PermissionError):
             Store(FISH_HOME / "lib.db")
         with self.assertRaises(PermissionError):
-            Store(Path(r"C:\Windows\Temp\lib.db"))
+            Store(outside)
 
 
 if __name__ == "__main__":

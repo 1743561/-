@@ -24,12 +24,13 @@ function makeCtx(sessionsMap, listeners) {
 
 test('records only sessions inside the workspace', async () => {
   const here = path.dirname(fileURLToPath(import.meta.url))
+  fs.mkdirSync(path.join(here, '..', 'data'), { recursive: true })
   const tmp = fs.mkdtempSync(path.join(here, '..', 'data', 'tmp-host-'))
   const listeners = new Map()
   const sessions = {
     'in-1': { header: { cwd: WORKSPACE } },
     'sub-1': { header: { cwd: path.join(WORKSPACE, 'some-subdir') } },
-    'out-1': { header: { cwd: 'C:\\Windows\\Temp' } },
+    'out-1': { header: { cwd: path.join(os.tmpdir(), '1214-outside-workspace') } },
     'fish-1': { header: { cwd: path.join(FISH_HOME, 'room') } },
   }
   const ctx = makeCtx(sessions, listeners)

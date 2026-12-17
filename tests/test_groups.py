@@ -22,7 +22,7 @@ from plugin1214.branch import (  # noqa: E402
     mode_spec, needs_side_agent, place_injection, prehook_result, side_agent_result,
 )
 from plugin1214.timeshift import (  # noqa: E402
-    ShiftPolicy, SummaryState, classify_time_slot, delivery_semantics,
+    PeakRule, ShiftPolicy, SummaryState, classify_time_slot, delivery_semantics,
     resolve_summary, slot_priority,
 )
 from plugin1214.innovation import (  # noqa: E402
@@ -157,7 +157,8 @@ class BranchTest(unittest.TestCase):
 class TimeShiftTest(unittest.TestCase):
     def test_window_and_policy(self):
         self.assertEqual(classify_time_slot(dt.datetime(2026, 1, 1, 3, 0)), "offpeak")
-        self.assertEqual(classify_time_slot(dt.datetime(2026, 1, 1, 10, 0)), "offpeak")
+        holiday_rule = PeakRule(holidays=frozenset({"2026-01-01"}))
+        self.assertEqual(classify_time_slot(dt.datetime(2026, 1, 1, 10, 0), holiday_rule), "offpeak")
         self.assertEqual(classify_time_slot(dt.datetime(2026, 1, 5, 10, 0)), "peak")
         self.assertEqual(classify_time_slot(dt.datetime(2026, 1, 5, 12, 0)), "offpeak")
         self.assertEqual(classify_time_slot(dt.datetime(2026, 1, 5, 15, 0)), "peak")
