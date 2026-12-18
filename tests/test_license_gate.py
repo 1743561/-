@@ -30,6 +30,12 @@ class LicenseGateTest(unittest.TestCase):
             ingest.import_url(self.store, "https://example.com/x.py", title="x", purpose="test", license=None)
         self.assertEqual(self.store.stats()["codes"], 0)
 
+    def test_import_url_rejects_file_and_private_hosts(self):
+        for url in ("file:///etc/passwd", "http://127.0.0.1/x.py", "https://localhost/x.py"):
+            with self.assertRaises(ValueError):
+                ingest.import_url(self.store, url, title="x", purpose="test", license="MIT")
+        self.assertEqual(self.store.stats()["codes"], 0)
+
     def test_export_excludes_license_prefix(self):
         for cid, lic in (("code-gpl-test", "GPL-3.0"), ("code-mit-test", "MIT")):
             self.store.add_code({

@@ -2397,6 +2397,7 @@ export function apply(ctx, config = {}) {
   const dataDir = config.dataDir || path.join(workspaceRoot, 'dsh-plugin-1214-enhancer', 'data')
   let ledgerPath = config.ledgerPath || path.join(dataDir, 'cost_ledger.jsonl')
   let eventsPath = config.eventsPath || path.join(dataDir, 'host_events.jsonl')
+  const pathChecks = [['dataDir', dataDir], ['ledgerPath', ledgerPath], ['eventsPath', eventsPath]]
   const features = (config.features && typeof config.features === 'object') ? config.features : {}
   const ledgerEnabled = features.ledger === true || (features.ledger === undefined && fs.existsSync(ledgerPath))
   const eventsEnabled = features.events === true || (features.events === undefined && fs.existsSync(eventsPath))
@@ -2404,7 +2405,6 @@ export function apply(ctx, config = {}) {
   if (!ledgerEnabled) ledgerPath = null
   if (!eventsEnabled) eventsPath = null
   const profile = config.profile || 'full'
-  const holidays = loadHolidays(dataDir)
 
   // 只在解析出的用户工作区内工作；受保护路径或过宽根直接拒绝
   if (isFish(workspaceRoot)) {
@@ -2416,6 +2416,12 @@ export function apply(ctx, config = {}) {
       + '请通过 config.workspaceRoot 或 DSH_1214_WORKSPACE 显式指定一个项目工作区。'
     )
   }
+  for (const [name, p] of pathChecks) {
+    if (!within(p, workspaceRoot) || isFish(p)) {
+      throw new Error(`1214: ${name}=${p} 必须位于 workspaceRoot 内且不能是受保护路径。`)
+    }
+  }
+  const holidays = loadHolidays(dataDir)
 
   const sessions = typeof ctx.get === 'function' ? ctx.get('sessions') : ctx.sessions
   const llmSvc = typeof ctx.get === 'function' ? (ctx.get('llm') || ctx.llm) : ctx.llm

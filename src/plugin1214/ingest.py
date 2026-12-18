@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import urllib.request
+import ipaddress
+import socket
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from .safety import assert_readable, is_fish_path, is_within_workspace
 
@@ -13,6 +16,31 @@ TEXT_EXTENSIONS = {
     ".sh", ".ps1", ".sql", ".json", ".yaml", ".yml", ".toml", ".md", ".txt",
 }
 MAX_BYTES = 512 * 1024
+
+
+def validate_external_url(url: str) -> None:
+    """SSRF/file-read guard: only public http(s) hosts, never local/private networks."""
+    parts = urlsplit(str(url or "").strip())
+    if parts.scheme not in ("http", "https"):
+        raise ValueError("只允许 http/https URL（禁止 file/data/localhost）")
+    host = (parts.hostname or "").strip().lower()
+    if not host or host == "localhost" or host.endswith(".localhost"):
+        raise ValueError("拒绝访问本地主机 URL")
+    try:
+        infos = socket.getaddrinfo(host, parts.port or (443 if parts.scheme == "https" else 80),
+                                   type=socket.SOCK_STREAM)
+    except (socket.gaierror, ValueError) as e:
+        raise ValueError(f"URL 域名无法解析: {host}") from e
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        if not ip.is_global:
+            raise ValueError(f"拒绝访问内网/本地地址: {host} -> {ip}")
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        validate_external_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def guess_language(path: str | Path) -> str | None:
@@ -131,8 +159,11 @@ def import_url(
 ) -> str:
     if not str(license or "").strip():
         raise ValueError("导入开源 URL 必须显式提供 --license（未知许可请填 UNKNOWN 并人工复核）")
+    validate_external_url(url)
     req = urllib.request.Request(url, headers={"User-Agent": "dsh-plugin-1214-enhancer/0.1"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    opener = urllib.request.build_opener(_SafeRedirectHandler)
+    with opener.open(req, timeout=timeout) as resp:
+        validate_external_url(resp.geturl())
         data = resp.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise ValueError(f"远端文件超过 {MAX_BYTES} 字节: {url}")

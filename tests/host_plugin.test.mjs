@@ -94,3 +94,14 @@ test('refuses to activate when workspaceRoot points at the fish home', () => {
   assert.equal(listeners.size, 0)
   dispose()
 })
+
+test('rejects dataDir outside the workspace', () => {
+  const listeners = new Map()
+  const ctx = makeCtx({}, listeners)
+  assert.throws(() => apply(ctx, {
+    workspaceRoot: WORKSPACE,
+    dataDir: path.join(WORKSPACE, '..', '1214-outside-data'),
+    profile: 'full',
+  }), /dataDir/)
+  assert.equal(listeners.size, 0)
+})

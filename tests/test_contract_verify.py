@@ -34,7 +34,7 @@ class ContractVerifyTest(unittest.TestCase):
 
     def test_failed_contract_writes_failure_outcome(self):
         self.store.add_code({
-            "id": "code-contract-fail", "title": "bad contract", "purpose": "test",
+            "id": "code-contract-fail", "title": "bad contract", "purpose": "test", "trust_level": "reviewed",
             "contract": {"entry": "f", "tests": ["assert f() == 2"]},
             "files": [{"path": "x.py", "content": "def f():\n    return 1\n"}],
         })
@@ -44,6 +44,16 @@ class ContractVerifyTest(unittest.TestCase):
         outcomes = self.store.get_code("code-contract-fail")["outcomes"]
         self.assertEqual(outcomes[0]["result"], "failure")
         self.assertEqual(report["summary"]["failed"], 1)
+
+    def test_untrusted_contract_tests_are_skipped_by_default(self):
+        self.store.add_code({
+            "id": "code-untrusted-contract", "title": "untrusted", "purpose": "test",
+            "contract": {"entry": "f", "tests": ["assert f() == 1"]},
+            "files": [{"path": "x.py", "content": "def f():\n    return 1\n"}],
+        })
+        report = contract_verify.run(self.store)
+        self.assertEqual(report["summary"]["eligible"], 0)
+        self.assertIn("code-untrusted-contract", report["skipped_untrusted"])
 
 
 if __name__ == "__main__":

@@ -37,12 +37,15 @@ print(json.dumps(out, ensure_ascii=False))
 '''
 
 
-def run(store, apply=True, timeout=10):
-    report = {"ts": _now(), "results": [], "summary": {}}
+def run(store, apply=True, timeout=10, allow_unverified=False):
+    report = {"ts": _now(), "results": [], "skipped_untrusted": [], "summary": {}}
     eligible = passed = 0
     for c in store.list_codes(limit=5000):
         detail = store.get_code(c["id"])
         if not detail:
+            continue
+        if not allow_unverified and detail.get("trust_level") not in ("reviewed", "trusted"):
+            report["skipped_untrusted"].append(c["id"])
             continue
         contract = detail.get("contract") or {}
         tests = contract.get("tests") if isinstance(contract, dict) else None
@@ -96,7 +99,8 @@ def run(store, apply=True, timeout=10):
                     notes="contract.tests sandboxed with -I and timeout",
                 )
         report["results"].append(item)
-    report["summary"] = {"eligible": eligible, "passed": passed, "failed": eligible - passed}
+    report["summary"] = {"eligible": eligible, "passed": passed, "failed": eligible - passed,
+                         "skipped_untrusted": len(report["skipped_untrusted"])}
     out = Path(store.db_path).resolve().parent / "contract_verification.json"
     write_json(out, report)
     report["report"] = str(out)

@@ -21,3 +21,5 @@ All notable changes to this project are documented here. Format follows Keep a C
 - M-07 workspace-root validation against over-broad roots.
 - M-10 license gate for URL imports and export license filtering.
 - M-08 read allowlist, export redaction, purge, and feature gates for ledger/events/pierce.
+- URL import SSRF/file-read guard (public http/https only; validated redirects).
+- dataDir/ledgerPath/eventsPath must stay within workspaceRoot; contract tests skipped for unverified records unless explicitly allowed.

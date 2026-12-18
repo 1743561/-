@@ -444,3 +444,11 @@ node tests/host_plugin.test.mjs        # 2 项
 - 首轮 CI 失败：Node 测试依赖的 data/ 忽略目录未创建；Linux 上 test_groups 依赖本地 holidays 文件；test_store 用 C:\Windows\... 路径。
 - 修复：host_plugin 测试先 mkdir data 并用 os.tmpdir() 作为外部 cwd；TimeShiftTest 显式传 PeakRule(holidays=...); test_store 用 tempfile.gettempdir()。commit 6c570c0 已 push。
 - GitHub Actions run 50081297016：**completed / success**（5 个 matrix job 全绿：python ubuntu/windows 3.10/3.12 + node）。
+
+## 56. 安全边界复查（2026-12-18 21:50）
+
+- 发现并修复：`ingest url` 原先接受 `file://`，可绕过 assert_readable 读任意本地文件（实测 outside file accepted）。新增 validate_external_url：仅 http/https，拒绝 localhost/内网/非 global IP，DNS 校验，重定向也校验（_SafeRedirectHandler）。测试 file://127.0.0.1/localhost 均拒绝。
+- 发现并修复：dataDir/ledgerPath/eventsPath 未校验 workspaceRoot；现 apply 要求三者位于 workspaceRoot 且非受保护路径（loadHolidays 也移到校验后）。新增 Node 测试 dataDir outside 拒绝。
+- 发现并收紧：contract.tests 默认仅对 reviewed/trusted 记录执行，unverified 默认 skip；CLI 要显式 --allow-unverified 才执行。SECURITY 注明 -I 子进程不等于 OS 沙箱。
+- 检查通过项：workspace root 过宽拒绝、读侧默认拒绝、写侧 assert_workspace_write、license、export 脱敏、purge、feature gates、project_id 过滤。测试：68 Python + 6 Node 通过；link-check 16 文件 broken=0。
+- 残余边界：legacy 无 project_id 记录为跨项目可见（迁移兼容）；导出脱敏是正则近似；config 是信任根；第三方 queue repo 用 git clone（不执行代码）。

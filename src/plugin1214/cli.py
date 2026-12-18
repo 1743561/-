@@ -261,7 +261,8 @@ def cmd_decompose_code(store, args):
 def cmd_verify_contracts(store, args):
     from . import contract_verify
     report = contract_verify.run(store, apply=not getattr(args, "dry_run", False),
-                                 timeout=getattr(args, "timeout", 10))
+                                 timeout=getattr(args, "timeout", 10),
+                                 allow_unverified=getattr(args, "allow_unverified", False))
     _print({"summary": report["summary"], "report": report.get("report"),
             "results": report["results"]})
 
@@ -392,6 +393,8 @@ def build_parser() -> argparse.ArgumentParser:
     vc = sub.add_parser("verify-contracts", help="M-17：执行 contract.tests 断言并写 outcomes")
     vc.add_argument("--dry-run", action="store_true")
     vc.add_argument("--timeout", type=int, default=10)
+    vc.add_argument("--allow-unverified", action="store_true",
+                    help="允许对 unverified 代码执行 contract.tests（风险自担）")
     vc.set_defaults(func=cmd_verify_contracts)
     rp = sub.add_parser("reverse-pipeline", help="M-18：L1→L2/L3 结构化逆推（强制 code_id+行锚点）")
     rp.add_argument("--id", action="append", default=[])
